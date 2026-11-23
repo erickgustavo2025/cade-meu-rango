@@ -1,0 +1,313 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  GESTOR
+  COZINHA
+  FUNCIONARIO
+  MONITORIA_GERAL
+  LIDER_MONITORIA
+  REPRESENTANTE
+  ALUNO
+}
+
+enum MenuStatus {
+  RASCUNHO
+  PUBLICADO
+}
+
+enum MealSessionStatus {
+  RASCUNHO
+  PUBLICADA
+  EM_ANDAMENTO
+  PAUSADA
+  ENCERRADA
+}
+
+enum MealIntentStatus {
+  VAI_COMER
+  NAO_VAI_COMER
+}
+
+enum IntentSource {
+  ALUNO
+  REPRESENTANTE
+  GESTOR
+}
+
+enum AttendanceStatus {
+  PRESENTE_VAI_COMER
+  PRESENTE_NAO_VAI_COMER
+  AUSENTE
+}
+
+enum AttendanceSource {
+  REPRESENTANTE
+  GESTOR
+}
+
+enum ReleaseStatus {
+  AGUARDANDO
+  PROXIMA
+  LIBERADA
+  ENCERRADA
+  IGNORADA
+}
+
+enum ReleaseSource {
+  RODIZIO
+  PUNICAO
+  MANUAL
+}
+
+enum Platform {
+  ANDROID
+}
+
+model Classroom {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(100)
+  code      String   @unique @db.VarChar(30)
+  color     String?  @db.VarChar(20)
+  logoUrl   String?  @map("logo_url") @db.Text
+  baseOrder Int      @unique @map("base_order")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users                     User[]
+  representativeAssignments ClassroomRepresentative[]
+  releases                  ClassRelease[]
+  punishments               ClassPunishment[]
+
+  @@map("classrooms")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  enrollment   String    @unique @db.VarChar(30)
+  email        String?   @unique @db.VarChar(254)
+  name         String    @db.VarChar(160)
+  birthDate    DateTime? @map("birth_date") @db.Date
+  passwordHash String?   @map("password_hash") @db.Text
+  activatedAt  DateTime? @map("activated_at") @db.Timestamptz(3)
+  role         UserRole
+  classroomId  String?   @map("classroom_id") @db.Uuid
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  classroom                 Classroom?                @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  representativeAssignments ClassroomRepresentative[]
+  mealIntents               MealIntent[]              @relation("IntentStudent")
+  intentUpdates             MealIntent[]              @relation("IntentUpdatedBy")
+  attendances               StudentAttendance[]       @relation("AttendanceStudent")
+  attendanceUpdates         StudentAttendance[]       @relation("AttendanceUpdatedBy")
+  menusCreated              WeeklyMenu[]              @relation("MenuCreatedBy")
+  menusUpdated              WeeklyMenu[]              @relation("MenuUpdatedBy")
+  sessionsCreated           MealSession[]             @relation("SessionCreatedBy")
+  punishmentsCreated        ClassPunishment[]         @relation("PunishmentCreatedBy")
+  punishmentsCanceled       ClassPunishment[]         @relation("PunishmentCanceledBy")
+  releasesUpdated           ClassRelease[]            @relation("ReleaseUpdatedBy")
+  appReleasesCreated        AppRelease[]              @relation("AppReleaseCreatedBy")
+  auditLogs                 AuditLog[]
+  devices                   PushDevice[]
+
+  @@index([classroomId, role])
+  @@map("users")
+}
+
+model ClassroomRepresentative {
+  id          String    @id @default(uuid()) @db.Uuid
+  classroomId String    @map("classroom_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  startsOn    DateTime  @map("starts_on") @db.Date
+  endsOn      DateTime? @map("ends_on") @db.Date
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([classroomId, userId, startsOn])
+  @@index([userId, startsOn, endsOn])
+  @@map("classroom_representatives")
+}
+
+model WeeklyMenu {
+  id          String     @id @default(uuid()) @db.Uuid
+  weekStart   DateTime   @unique @map("week_start") @db.Date
+  imageUrl    String?    @map("image_url") @db.Text
+  note        String?    @db.VarChar(500)
+  status      MenuStatus @default(RASCUNHO)
+  createdById String     @map("created_by_id") @db.Uuid
+  updatedById String     @map("updated_by_id") @db.Uuid
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy User @relation("MenuCreatedBy", fields: [createdById], references: [id])
+  updatedBy User @relation("MenuUpdatedBy", fields: [updatedById], references: [id])
+
+  @@map("weekly_menus")
+}
+
+model MealSession {
+  id                     String            @id @default(uuid()) @db.Uuid
+  date                   DateTime          @unique @db.Date
+  countingOpensAt        DateTime          @map("counting_opens_at") @db.Timestamptz(3)
+  firstReleaseAt         DateTime          @map("first_release_at") @db.Timestamptz(3)
+  defaultIntervalSeconds Int               @default(30) @map("default_interval_seconds")
+  automaticRelease       Boolean           @default(true) @map("automatic_release")
+  status                 MealSessionStatus @default(RASCUNHO)
+  pausedAt               DateTime?         @map("paused_at") @db.Timestamptz(3)
+  createdById            String            @map("created_by_id") @db.Uuid
+  createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy   User                @relation("SessionCreatedBy", fields: [createdById], references: [id])
+  releases    ClassRelease[]
+  intents     MealIntent[]
+  attendances StudentAttendance[]
+
+  @@index([status, date])
+  @@map("meal_sessions")
+}
+
+model MealIntent {
+  id          String           @id @default(uuid()) @db.Uuid
+  sessionId   String           @map("session_id") @db.Uuid
+  studentId   String           @map("student_id") @db.Uuid
+  status      MealIntentStatus
+  source      IntentSource
+  updatedById String           @map("updated_by_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  session   MealSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student   User        @relation("IntentStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  updatedBy User        @relation("IntentUpdatedBy", fields: [updatedById], references: [id])
+
+  @@unique([sessionId, studentId])
+  @@index([sessionId, status])
+  @@map("meal_intents")
+}
+
+model StudentAttendance {
+  id          String           @id @default(uuid()) @db.Uuid
+  sessionId   String           @map("session_id") @db.Uuid
+  studentId   String           @map("student_id") @db.Uuid
+  status      AttendanceStatus
+  source      AttendanceSource
+  updatedById String           @map("updated_by_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  session   MealSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student   User        @relation("AttendanceStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  updatedBy User        @relation("AttendanceUpdatedBy", fields: [updatedById], references: [id])
+
+  @@unique([sessionId, studentId])
+  @@index([sessionId, status])
+  @@map("student_attendances")
+}
+
+model ClassPunishment {
+  id           String    @id @default(uuid()) @db.Uuid
+  classroomId  String    @map("classroom_id") @db.Uuid
+  startsOn     DateTime  @map("starts_on") @db.Date
+  endsOn       DateTime  @map("ends_on") @db.Date
+  reason       String    @db.VarChar(500)
+  createdById  String    @map("created_by_id") @db.Uuid
+  canceledAt   DateTime? @map("canceled_at") @db.Timestamptz(3)
+  canceledById String?   @map("canceled_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  classroom  Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  createdBy  User      @relation("PunishmentCreatedBy", fields: [createdById], references: [id])
+  canceledBy User?     @relation("PunishmentCanceledBy", fields: [canceledById], references: [id])
+
+  @@index([classroomId, startsOn, endsOn])
+  @@map("class_punishments")
+}
+
+model ClassRelease {
+  id                   String        @id @default(uuid()) @db.Uuid
+  sessionId            String        @map("session_id") @db.Uuid
+  classroomId          String        @map("classroom_id") @db.Uuid
+  basePosition         Int           @map("base_position")
+  effectivePosition    Int           @map("effective_position")
+  scheduledAt          DateTime      @map("scheduled_at") @db.Timestamptz(3)
+  releasedAt           DateTime?     @map("released_at") @db.Timestamptz(3)
+  closedAt             DateTime?     @map("closed_at") @db.Timestamptz(3)
+  intervalAfterSeconds Int           @map("interval_after_seconds")
+  status               ReleaseStatus @default(AGUARDANDO)
+  source               ReleaseSource @default(RODIZIO)
+  updatedById          String?       @map("updated_by_id") @db.Uuid
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  session   MealSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  classroom Classroom   @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  updatedBy User?       @relation("ReleaseUpdatedBy", fields: [updatedById], references: [id])
+
+  @@unique([sessionId, classroomId])
+  @@unique([sessionId, effectivePosition])
+  @@index([sessionId, status, scheduledAt])
+  @@map("class_releases")
+}
+
+model AppRelease {
+  id                      String   @id @default(uuid()) @db.Uuid
+  platform                Platform @default(ANDROID)
+  versionCode             Int      @map("version_code")
+  versionName             String   @map("version_name") @db.VarChar(30)
+  minimumSupportedVersion Int      @map("minimum_supported_version")
+  downloadUrl             String   @map("download_url") @db.Text
+  sha256                  String?  @db.VarChar(64)
+  releaseNotes            String   @map("release_notes") @db.Text
+  active                  Boolean  @default(true)
+  createdById             String   @map("created_by_id") @db.Uuid
+  publishedAt             DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  createdBy User @relation("AppReleaseCreatedBy", fields: [createdById], references: [id])
+
+  @@unique([platform, versionCode])
+  @@index([platform, active, versionCode])
+  @@map("app_releases")
+}
+
+model PushDevice {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  token     String   @unique @db.Text
+  platform  Platform @default(ANDROID)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_devices")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String   @db.VarChar(100)
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   String?  @map("entity_id") @db.VarChar(100)
+  before     Json?
+  after      Json?
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
