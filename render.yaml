@@ -1,0 +1,32 @@
+# Blueprint do Render: API NestJS. O banco fica no Neon (DATABASE_URL).
+services:
+  - type: web
+    name: cade-meu-rango-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /api/health
+    # aplica migrações e sobe a API (o seed foi rodado uma vez direto no Neon)
+    dockerCommand: sh -c "chown -R node:node /app/uploads && exec gosu node sh -c 'npx prisma migrate deploy && node dist/main.js'"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false # cole a connection string do Neon
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 8h
+      - key: CORS_ORIGINS
+        sync: false # URL do site na Vercel, ex.: https://cade-meu-rango.vercel.app
+      - key: PUBLIC_BASE_URL
+        sync: false # URL desta API, ex.: https://cade-meu-rango-api.onrender.com
+      - key: UPLOAD_DIR
+        value: /app/uploads
+      - key: SCHOOL_TIMEZONE
+        value: America/Sao_Paulo
+      - key: DEMO_PASSWORD
+        sync: false # defina uma senha forte para o gestor
+      - key: REPRESENTATIVE_PASSWORD_PREFIX
+        sync: false

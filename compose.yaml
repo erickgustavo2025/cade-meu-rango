@@ -1,0 +1,54 @@
+name: cade-meu-rango
+
+services:
+  database:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cade_meu_rango}
+      POSTGRES_USER: ${POSTGRES_USER:-cade}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cade_local_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-cade} -d ${POSTGRES_DB:-cade_meu_rango}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cade}:${POSTGRES_PASSWORD:-cade_local_password}@database:5432/${POSTGRES_DB:-cade_meu_rango}
+      JWT_SECRET: ${JWT_SECRET:-desenvolvimento-local-troque-esta-chave-antes-da-vps}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      UPLOAD_DIR: /app/uploads
+      SCHOOL_TIMEZONE: ${SCHOOL_TIMEZONE:-America/Sao_Paulo}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-Rango@2026}
+      REPRESENTATIVE_PASSWORD_PREFIX: ${REPRESENTATIVE_PASSWORD_PREFIX:-Rango}
+    ports:
+      - "${API_PORT:-3000}:3000"
+    volumes:
+      - ./backend/uploads:/app/uploads
+    command:
+      [
+        "sh",
+        "-c",
+        "chown -R node:node /app/uploads && exec gosu node sh -c 'npx prisma migrate deploy && npx prisma db seed && node dist/main.js'",
+      ]
+
+volumes:
+  postgres_data:

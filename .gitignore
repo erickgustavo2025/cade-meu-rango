@@ -1,0 +1,26 @@
+.env
+.env.*
+!.env.example
+.termux/
+node_modules/
+dist/
+coverage/
+uploads/*
+!uploads/.gitkeep
+backend/src/generated/
+mobile/.dart_tool/
+mobile/build/
+mobile/android/local.properties
+mobile/android/key.properties
+*.jks
+*.keystore
+*.log
+.DS_Store
+
+# dados de alunos (menores): nunca versionar
+backend/prisma/data/students.json
+mobile/build/
+mobile/.dart_tool/
+backend/node_modules/
+backend/dist/
+*.apk
