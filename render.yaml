@@ -19,14 +19,10 @@ services:
       - key: JWT_EXPIRES_IN
         value: 8h
       - key: CORS_ORIGINS
-        sync: false # URL do site na Vercel, ex.: https://cade-meu-rango.vercel.app
+        value: https://cade-meu-rango.vercel.app
       - key: PUBLIC_BASE_URL
-        sync: false # URL desta API, ex.: https://cade-meu-rango-api.onrender.com
+        value: https://cade-meu-rango-api.onrender.com
       - key: UPLOAD_DIR
         value: /app/uploads
       - key: SCHOOL_TIMEZONE
         value: America/Sao_Paulo
-      - key: DEMO_PASSWORD
-        sync: false # defina uma senha forte para o gestor
-      - key: REPRESENTATIVE_PASSWORD_PREFIX
-        sync: false
