@@ -7,8 +7,7 @@ services:
     dockerContext: ./backend
     plan: free
     healthCheckPath: /api/health
-    # aplica migrações e sobe a API (o seed foi rodado uma vez direto no Neon)
-    dockerCommand: sh -c "chown -R node:node /app/uploads && exec gosu node sh -c 'npx prisma migrate deploy && node dist/main.js'"
+    # o CMD do Dockerfile aplica as migrações e sobe a API
     envVars:
       - key: NODE_ENV
         value: production
