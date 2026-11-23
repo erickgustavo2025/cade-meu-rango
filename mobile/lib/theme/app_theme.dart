@@ -134,7 +134,11 @@ class AppTheme {
         backgroundColor: RangoColors.raised,
         side: const BorderSide(color: Color(0xFF453B34)),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
-        labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+        labelStyle: const TextStyle(
+          fontWeight: FontWeight.w700,
+          color: RangoColors.cream,
+        ),
+        iconTheme: const IconThemeData(color: RangoColors.orange),
       ),
       dividerTheme: const DividerThemeData(color: Color(0xFF382F2A)),
       snackBarTheme: const SnackBarThemeData(
