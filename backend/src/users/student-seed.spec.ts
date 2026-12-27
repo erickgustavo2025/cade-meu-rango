@@ -1,60 +1,63 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { studentsFile, type StudentSeed } from "../../prisma/seed-students";
 
-interface StudentSeed {
-  enrollment: string;
-  name: string;
-  birthDate: string;
-  classroomCode: string;
-}
+const CODES = ["1A", "1B", "2A", "2B", "3A", "3B"].flatMap((room) => [
+  `${room}-ADM`,
+  `${room}-DS`,
+]);
+const real = resolve(process.cwd(), "prisma/data/students.json");
+const example = resolve(process.cwd(), "prisma/data/students.example.json");
+const read = (path: string) =>
+  JSON.parse(readFileSync(path, "utf8")) as StudentSeed[];
 
-const students = JSON.parse(
-  readFileSync(resolve(process.cwd(), "prisma/data/students.json"), "utf8"),
-) as StudentSeed[];
+// A lista da escola não vai para o Git; quem tem o arquivo confere as duas.
+describe.each([example, real].filter((path) => existsSync(path)))(
+  "lista de alunos %s",
+  (path) => {
+    const students = read(path);
 
-describe("base sanitizada de alunos", () => {
-  it("contém os 517 alunos sem matrícula duplicada", () => {
-    expect(students).toHaveLength(517);
-    expect(new Set(students.map((student) => student.enrollment)).size).toBe(
-      517,
-    );
-  });
-
-  it("contém apenas os quatro campos necessários", () => {
-    for (const student of students) {
-      expect(Object.keys(student).sort()).toEqual([
-        "birthDate",
-        "classroomCode",
-        "enrollment",
-        "name",
-      ]);
-      expect(student.birthDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(student.enrollment).toMatch(/^\d+$/);
-    }
-  });
-
-  it("distribui os alunos pelas 12 turmas esperadas", () => {
-    const counts = students.reduce<Record<string, number>>(
-      (result, student) => {
-        result[student.classroomCode] =
-          (result[student.classroomCode] ?? 0) + 1;
-        return result;
-      },
-      {},
-    );
-    expect(counts).toEqual({
-      "1A-ADM": 45,
-      "1A-DS": 45,
-      "1B-ADM": 45,
-      "1B-DS": 45,
-      "2A-ADM": 43,
-      "2A-DS": 46,
-      "2B-ADM": 42,
-      "2B-DS": 43,
-      "3A-ADM": 45,
-      "3A-DS": 41,
-      "3B-ADM": 40,
-      "3B-DS": 37,
+    it("não repete matrícula", () => {
+      expect(new Set(students.map((item) => item.enrollment)).size).toBe(
+        students.length,
+      );
     });
+
+    it("tem só os quatro campos necessários", () => {
+      for (const student of students) {
+        expect(Object.keys(student).sort()).toEqual([
+          "birthDate",
+          "classroomCode",
+          "enrollment",
+          "name",
+        ]);
+        expect(student.birthDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(student.enrollment).toMatch(/^\d+$/);
+      }
+    });
+
+    it("tem alunos nas 12 turmas", () => {
+      expect(
+        [...new Set(students.map((item) => item.classroomCode))].sort(),
+      ).toEqual([...CODES].sort());
+    });
+  },
+);
+
+describe("escolha da lista", () => {
+  it("usa a da escola quando ela existe", () => {
+    expect(studentsFile(true, () => true)).toBe(real);
+  });
+
+  it("usa a de exemplo só em banco de teste", () => {
+    expect(studentsFile(true, () => false)).toBe(example);
+    expect(() => studentsFile(false, () => false)).toThrow("banco de teste");
+  });
+
+  it("marca todo mundo da lista de exemplo como inventado", () => {
+    for (const student of read(example)) {
+      expect(student.name).toMatch(/ Exemplo$/);
+      expect(student.enrollment).toMatch(/^9000\d{3}$/);
+    }
   });
 });
