@@ -234,3 +234,5 @@ O código não precisa mudar. Na VPS:
 - Atualizações ao vivo funcionam enquanto o app está aberto. Notificação com o app fechado exige FCM/APNs e credenciais externas, deixadas para a próxima fase.
 
 Consulte [docs/API.md](docs/API.md) para as rotas e [TUTORIAL.md](TUTORIAL.md) para o roteiro da apresentação.
+
+[Trello público](https://trello.com/b/Tn9uapOZ)
