@@ -1,12 +1,13 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { MenuStatus } from "@prisma/client";
-import { mkdir, writeFile } from "node:fs/promises";
-import { extname, join, resolve } from "node:path";
+import { MenuStatus, UserRole } from "@prisma/client";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { basename, extname, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import {
@@ -18,8 +19,11 @@ import { PrismaService } from "../prisma/prisma.service";
 import { UpdateMenuDto } from "./dto/update-menu.dto";
 import { UpsertMenuDto } from "./dto/upsert-menu.dto";
 
+const MENU_PREFIX = "/uploads/menus/";
+
 @Injectable()
 export class MenusService {
+  private readonly logger = new Logger(MenusService.name);
   private readonly uploadRoot: string;
 
   constructor(
@@ -30,8 +34,11 @@ export class MenusService {
     this.uploadRoot = resolve(this.config.get<string>("UPLOAD_DIR", "uploads"));
   }
 
-  list() {
-    return this.prisma.weeklyMenu.findMany({ orderBy: { weekStart: "desc" } });
+  list(role: UserRole) {
+    return this.prisma.weeklyMenu.findMany({
+      where: role === UserRole.GESTOR ? {} : { status: MenuStatus.PUBLICADO },
+      orderBy: { weekStart: "desc" },
+    });
   }
 
   async current(now = new Date()) {
@@ -41,7 +48,9 @@ export class MenusService {
     );
     const localDate = dateInTimeZone(now, timeZone);
     const weekStart = weekStartFor(parseDateOnly(localDate));
-    return this.prisma.weeklyMenu.findUnique({ where: { weekStart } });
+    return this.prisma.weeklyMenu.findUnique({
+      where: { weekStart, status: MenuStatus.PUBLICADO },
+    });
   }
 
   async upsert(
@@ -84,6 +93,7 @@ export class MenusService {
       before,
       after: menu,
     });
+    if (file && before?.imageUrl) await this.removeImage(before.imageUrl);
     return menu;
   }
 
@@ -105,6 +115,15 @@ export class MenusService {
     return menu;
   }
 
+  private async removeImage(imageUrl: string): Promise<void> {
+    if (!imageUrl.startsWith(MENU_PREFIX)) return;
+    await rm(join(this.uploadRoot, "menus", basename(imageUrl)), {
+      force: true,
+    }).catch((error: unknown) =>
+      this.logger.warn(`Imagem antiga não foi apagada: ${String(error)}`),
+    );
+  }
+
   private async saveImage(file: Express.Multer.File): Promise<string> {
     if (!this.hasValidImageSignature(file.buffer, file.mimetype)) {
       throw new BadRequestException(
@@ -122,7 +141,7 @@ export class MenusService {
       extensions[file.mimetype] ?? extname(file.originalname).toLowerCase();
     const fileName = `${randomUUID()}${extension}`;
     await writeFile(join(menuDirectory, fileName), file.buffer, { flag: "wx" });
-    return `/uploads/menus/${fileName}`;
+    return `${MENU_PREFIX}${fileName}`;
   }
 
   private hasValidImageSignature(buffer: Buffer, mimetype: string): boolean {

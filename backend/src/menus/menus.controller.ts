@@ -33,8 +33,8 @@ export class MenusController {
   }
 
   @Get()
-  list() {
-    return this.menus.list();
+  list(@CurrentUser() user: AuthorizedUser) {
+    return this.menus.list(user.role);
   }
 
   @Roles(UserRole.GESTOR)
