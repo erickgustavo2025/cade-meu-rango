@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
@@ -11,8 +12,33 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// O servidor não respondeu: sem internet, demora demais ou ele está ligando.
+class ConnectionException implements Exception {
+  const ConnectionException({this.timedOut = false});
+
+  /// Verdadeiro quando houve espera; falso quando a rede falhou na hora.
+  final bool timedOut;
+
+  @override
+  String toString() =>
+      'Não foi possível falar com o servidor. Confira a internet e tente de novo.';
+}
+
+enum ServerReply { awake, slow, noNetwork }
+
 class ApiClient {
-  ApiClient(String baseUrl) : baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), '');
+  ApiClient(
+    String baseUrl, {
+    http.Client? client,
+    this.timeout = const Duration(seconds: 20),
+  })  : baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), ''),
+        _http = client ?? http.Client();
+
+  final http.Client _http;
+  final Duration timeout;
+
+  /// Chamado quando a API recusa o acesso guardado neste aparelho.
+  void Function()? onSessionExpired;
 
   final String baseUrl;
   String? token;
@@ -33,15 +59,16 @@ class ApiClient {
       };
 
   Future<dynamic> get(String path, {Map<String, String?>? query}) =>
-      _send(http.get(uri(path, query), headers: _headers));
+      _send(_http.get(uri(path, query), headers: _headers));
 
   Future<List<int>> getBytes(
     String path, {
     Map<String, String?>? query,
   }) async {
-    final response = await http
-        .get(uri(path, query), headers: _headers)
-        .timeout(const Duration(seconds: 30));
+    final response = await _reach(
+      _http.get(uri(path, query), headers: _headers),
+      const Duration(seconds: 30),
+    );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       _decode(response);
     }
@@ -49,15 +76,15 @@ class ApiClient {
   }
 
   Future<dynamic> post(String path, [Map<String, dynamic>? body]) => _send(
-        http.post(uri(path), headers: _headers, body: jsonEncode(body ?? {})),
+        _http.post(uri(path), headers: _headers, body: jsonEncode(body ?? {})),
       );
 
   Future<dynamic> put(String path, Map<String, dynamic> body) => _send(
-        http.put(uri(path), headers: _headers, body: jsonEncode(body)),
+        _http.put(uri(path), headers: _headers, body: jsonEncode(body)),
       );
 
   Future<dynamic> patch(String path, Map<String, dynamic> body) => _send(
-        http.patch(uri(path), headers: _headers, body: jsonEncode(body)),
+        _http.patch(uri(path), headers: _headers, body: jsonEncode(body)),
       );
 
   Future<dynamic> multipartPost(
@@ -83,13 +110,39 @@ class ApiClient {
         ),
       );
     }
-    final streamed = await request.send().timeout(const Duration(seconds: 20));
-    return _decode(await http.Response.fromStream(streamed));
+    return _decode(
+      await _reach(
+        _http.send(request).then(http.Response.fromStream),
+        timeout,
+      ),
+    );
   }
 
   Future<dynamic> _send(Future<http.Response> responseFuture) async {
-    final response = await responseFuture.timeout(const Duration(seconds: 20));
-    return _decode(response);
+    return _decode(await _reach(responseFuture, timeout));
+  }
+
+  /// Pergunta se o servidor está de pé, com o tempo de espera de quem chama.
+  Future<ServerReply> ping(Duration limit) async {
+    try {
+      final response = await _reach(_http.get(uri('/health')), limit);
+      return response.statusCode == 200 ? ServerReply.awake : ServerReply.slow;
+    } on ConnectionException catch (error) {
+      return error.timedOut ? ServerReply.slow : ServerReply.noNetwork;
+    }
+  }
+
+  Future<http.Response> _reach(
+    Future<http.Response> response,
+    Duration limit,
+  ) async {
+    try {
+      return await response.timeout(limit);
+    } on TimeoutException {
+      throw const ConnectionException(timedOut: true);
+    } on http.ClientException {
+      throw const ConnectionException();
+    }
   }
 
   dynamic _decode(http.Response response) {
@@ -106,6 +159,10 @@ class ApiClient {
       final message = rawMessage is List
           ? rawMessage.join('\n')
           : rawMessage?.toString() ?? 'Falha na comunicação com o servidor';
+      final usedToken = response.request?.headers.containsKey('Authorization');
+      if (response.statusCode == 401 && usedToken == true) {
+        onSessionExpired?.call();
+      }
       throw ApiException(message, response.statusCode);
     }
     return data;
