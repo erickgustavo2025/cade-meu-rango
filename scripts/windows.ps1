@@ -193,9 +193,7 @@ function Ensure-Environment {
       "JWT_EXPIRES_IN=8h",
       "CORS_ORIGINS=*",
       "PUBLIC_BASE_URL=$publicBase",
-      "SCHOOL_TIMEZONE=America/Sao_Paulo",
-      "DEMO_PASSWORD=Rango@2026",
-      "REPRESENTATIVE_PASSWORD_PREFIX=Rango"
+      "SCHOOL_TIMEZONE=America/Sao_Paulo"
     )
   }
 
@@ -207,8 +205,6 @@ function Ensure-Environment {
     JWT_EXPIRES_IN = "8h"
     CORS_ORIGINS = "*"
     SCHOOL_TIMEZONE = "America/Sao_Paulo"
-    DEMO_PASSWORD = "Rango@2026"
-    REPRESENTATIVE_PASSWORD_PREFIX = "Rango"
   }
   foreach ($name in $defaults.Keys) {
     if ([string]::IsNullOrWhiteSpace((Get-EnvValue -Path $EnvFile -Name $name))) {

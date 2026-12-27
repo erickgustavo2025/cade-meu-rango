@@ -47,7 +47,7 @@ if ([string]::IsNullOrWhiteSpace($managerUser)) {
 }
 $managerPassword = $env:RANGO_MANAGER_PASSWORD
 if ([string]::IsNullOrWhiteSpace($managerPassword)) {
-  $managerPassword = "Rango@2026"
+  throw "Defina RANGO_MANAGER_PASSWORD com a senha da gestão."
 }
 
 $loginBody = @{

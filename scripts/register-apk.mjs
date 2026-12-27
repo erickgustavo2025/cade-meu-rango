@@ -29,7 +29,8 @@ const sha256 = hash.digest('hex');
 const apiBase = apiBaseArgument.replace(/\/$/, '');
 const publicBase = (publicBaseArgument ?? apiBase.replace(/\/api$/, '')).replace(/\/$/, '');
 const enrollment = process.env.RANGO_MANAGER_USER ?? 'gestor';
-const password = process.env.RANGO_MANAGER_PASSWORD ?? 'Rango@2026';
+const password = process.env.RANGO_MANAGER_PASSWORD;
+if (!password) throw new Error('Defina RANGO_MANAGER_PASSWORD com a senha da gestão');
 
 const loginResponse = await fetch(`${apiBase}/auth/login`, {
   method: 'POST',

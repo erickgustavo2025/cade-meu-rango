@@ -37,8 +37,7 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
       UPLOAD_DIR: /app/uploads
       SCHOOL_TIMEZONE: ${SCHOOL_TIMEZONE:-America/Sao_Paulo}
-      DEMO_PASSWORD: ${DEMO_PASSWORD:-Rango@2026}
-      REPRESENTATIVE_PASSWORD_PREFIX: ${REPRESENTATIVE_PASSWORD_PREFIX:-Rango}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
     ports:
       - "${API_PORT:-3000}:3000"
     volumes:

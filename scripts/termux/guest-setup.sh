@@ -107,8 +107,6 @@ CORS_ORIGINS=*
 PUBLIC_BASE_URL=http://127.0.0.1:3000
 UPLOAD_DIR=uploads
 SCHOOL_TIMEZONE=America/Sao_Paulo
-DEMO_PASSWORD=Rango@2026
-REPRESENTATIVE_PASSWORD_PREFIX=Rango
 EOF
   chmod 600 "$BACKEND_DIR/.env"
 else
@@ -124,7 +122,7 @@ npx prisma generate
 
 say "Aplicando banco e dados de demonstração"
 npx prisma migrate deploy
-npm run db:seed
+NODE_ENV=development npm run db:seed
 
 say "Compilando a API"
 npm run build
