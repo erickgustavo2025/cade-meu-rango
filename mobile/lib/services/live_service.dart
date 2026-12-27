@@ -6,7 +6,9 @@ class LiveService {
   void connect({
     required String serverUrl,
     required String token,
-    required void Function() onChanged,
+    /// Recebe a sessão que veio no aviso, ou `null` quando é preciso buscar.
+    required void Function(Map<String, dynamic>? session) onSessionChanged,
+    required void Function() onAnswersChanged,
     void Function(Map<String, dynamic> payload)? onClassroomReleased,
   }) {
     disconnect();
@@ -20,9 +22,21 @@ class LiveService {
           .build(),
     );
     _socket!
-      ..on('session.updated', (_) => onChanged())
+      ..on('session.updated', (data) {
+        if (data is Map && data['scope'] == 'answers') {
+          onAnswersChanged();
+          return;
+        }
+        final session = data is Map ? data['session'] : null;
+        onSessionChanged(
+          session is Map ? Map<String, dynamic>.from(session) : null,
+        );
+      })
+      ..onReconnect((_) {
+        // O que mudou enquanto estava sem rede não chega depois: busca de novo.
+        onSessionChanged(null);
+      })
       ..on('classroom.released', (data) {
-        onChanged();
         if (data is Map && onClassroomReleased != null) {
           onClassroomReleased(Map<String, dynamic>.from(data));
         }

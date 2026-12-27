@@ -23,6 +23,10 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   final LiveService _live = LiveService();
   final ValueNotifier<int> _refreshSignal = ValueNotifier(0);
+
+  /// Avisa só as telas que mostram contagem; a tela inicial não precisa.
+  final ValueNotifier<int> _countsSignal = ValueNotifier(0);
+  final ValueNotifier<Map<String, dynamic>?> _sessionUpdate = ValueNotifier(null);
   int _selectedIndex = 0;
   bool _updateChecked = false;
 
@@ -32,7 +36,18 @@ class _HomeShellState extends State<HomeShell> {
     _live.connect(
       serverUrl: AppConfig.serverBaseUrl,
       token: widget.session.api.token!,
-      onChanged: _refresh,
+      onSessionChanged: (session) {
+        if (!mounted) return;
+        if (session == null) {
+          _refresh();
+        } else {
+          _sessionUpdate.value = session;
+          _countsSignal.value += 1;
+        }
+      },
+      onAnswersChanged: () {
+        if (mounted) _countsSignal.value += 1;
+      },
       onClassroomReleased: (payload) {
         if (!mounted) return;
         final isMyClassroom =
@@ -57,11 +72,15 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     _live.disconnect();
     _refreshSignal.dispose();
+    _countsSignal.dispose();
+    _sessionUpdate.dispose();
     super.dispose();
   }
 
   void _refresh() {
-    if (mounted) _refreshSignal.value += 1;
+    if (!mounted) return;
+    _refreshSignal.value += 1;
+    _countsSignal.value += 1;
   }
 
   Future<void> _checkUpdate() async {
@@ -166,6 +185,7 @@ class _HomeShellState extends State<HomeShell> {
           api: widget.session.api,
           user: user,
           refreshSignal: _refreshSignal,
+          sessionUpdate: _sessionUpdate,
         ),
       ),
       if (user.isKitchen)
@@ -173,7 +193,7 @@ class _HomeShellState extends State<HomeShell> {
           label: 'Cozinha',
           icon: Icons.soup_kitchen_outlined,
           selectedIcon: Icons.soup_kitchen_rounded,
-          page: KitchenPage(api: widget.session.api, refreshSignal: _refreshSignal),
+          page: KitchenPage(api: widget.session.api, refreshSignal: _countsSignal),
         ),
       if (user.isRepresentative)
         _HomeDestination(
@@ -183,7 +203,7 @@ class _HomeShellState extends State<HomeShell> {
           page: RepresentativePage(
             api: widget.session.api,
             user: user,
-            refreshSignal: _refreshSignal,
+            refreshSignal: _countsSignal,
           ),
         ),
       if (user.isGeneralMonitor)
@@ -193,7 +213,7 @@ class _HomeShellState extends State<HomeShell> {
           selectedIcon: Icons.timer_rounded,
           page: MonitorPage(
             api: widget.session.api,
-            refreshSignal: _refreshSignal,
+            refreshSignal: _countsSignal,
           ),
         ),
       if (user.isManager || user.isMonitorLeader)
@@ -203,7 +223,7 @@ class _HomeShellState extends State<HomeShell> {
           selectedIcon: Icons.tune_rounded,
           page: ManagerPage(
             api: widget.session.api,
-            refreshSignal: _refreshSignal,
+            refreshSignal: _countsSignal,
             isLeader: user.isMonitorLeader,
           ),
         ),

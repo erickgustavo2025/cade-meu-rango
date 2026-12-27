@@ -29,7 +29,9 @@ class _ManagerPageState extends State<ManagerPage> {
   List<Map<String, dynamic>> _classrooms = [];
   List<Map<String, dynamic>> _punishments = [];
   Map<String, dynamic>? _forecast;
-  List<Map<String, dynamic>> _attendanceDetails = [];
+  /// Nome por nome só vem depois que a gestão pede para ver.
+  List<Map<String, dynamic>>? _attendanceDetails;
+  bool _showDetails = false;
   Map<String, dynamic>? _monitoringTeam;
   bool _loading = true;
   bool _saving = false;
@@ -54,22 +56,26 @@ class _ManagerPageState extends State<ManagerPage> {
         widget.api.get('/sessions/today'),
         widget.api.get('/classrooms'),
         widget.api.get('/punishments'),
-        if (!widget.isLeader) widget.api.get('/users/monitoring-team'),
+        if (!widget.isLeader) 
+          widget.api.get('/users/monitoring-team', query: {'candidates': 'false'}),
       ]);
       final session = result[0] is Map ? Map<String, dynamic>.from(result[0] as Map) : null;
       Map<String, dynamic>? forecast;
-      List<Map<String, dynamic>> attendanceDetails = [];
+      List<Map<String, dynamic>>? attendanceDetails;
       if (session != null && !widget.isLeader) {
         final management = await Future.wait([
           widget.api.get('/sessions/${session['id']}/forecast'),
-          widget.api.get('/sessions/${session['id']}/attendance/details'),
+          if (_showDetails)
+            widget.api.get('/sessions/${session['id']}/attendance/details'),
         ]);
         forecast = Map<String, dynamic>.from(management[0] as Map);
-        attendanceDetails = List<Map<String, dynamic>>.from(
-          (management[1] as List).map(
-            (item) => Map<String, dynamic>.from(item as Map),
-          ),
-        );
+        if (management.length > 1) {
+          attendanceDetails = List<Map<String, dynamic>>.from(
+            (management[1] as List).map(
+              (item) => Map<String, dynamic>.from(item as Map),
+            ),
+          );
+        }
       }
       if (!mounted) return;
       setState(() {
@@ -200,8 +206,19 @@ class _ManagerPageState extends State<ManagerPage> {
   }
 
   Future<void> _editMonitoringTeam() async {
-    final team = _monitoringTeam;
-    if (team == null) return;
+    setState(() => _saving = true);
+    final Map<String, dynamic> team;
+    try {
+      team = Map<String, dynamic>.from(
+        await widget.api.get('/users/monitoring-team') as Map,
+      );
+    } catch (error) {
+      if (mounted) _message(error.toString());
+      return;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (!mounted) return;
     final candidates = List<Map<String, dynamic>>.from(
       (team['candidates'] as List).map(
         (candidate) => Map<String, dynamic>.from(candidate as Map),
@@ -681,6 +698,10 @@ class _ManagerPageState extends State<ManagerPage> {
               AttendanceReportView(
                 forecast: _forecast,
                 details: _attendanceDetails,
+                onShowDetails: () {
+                  _showDetails = true;
+                  _run(() async {});
+                },
                 exporting: _saving,
                 onExport: _exportReport,
               ),

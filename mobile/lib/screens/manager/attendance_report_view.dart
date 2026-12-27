@@ -5,12 +5,15 @@ class AttendanceReportView extends StatelessWidget {
     super.key,
     required this.forecast,
     required this.details,
+    required this.onShowDetails,
     required this.exporting,
     required this.onExport,
   });
 
   final Map<String, dynamic>? forecast;
-  final List<Map<String, dynamic>> details;
+  /// `null` enquanto ninguém pediu para ver nome por nome.
+  final List<Map<String, dynamic>>? details;
+  final VoidCallback onShowDetails;
   final bool exporting;
   final VoidCallback onExport;
 
@@ -20,7 +23,7 @@ class AttendanceReportView extends StatelessWidget {
       forecast?['totals'] as Map? ?? const {},
     );
     final grouped = <String, List<Map<String, dynamic>>>{};
-    for (final student in details) {
+    for (final student in details ?? const <Map<String, dynamic>>[]) {
       final classroom = student['classroom'] as Map?;
       final name = classroom?['name']?.toString() ?? 'Sem sala';
       grouped.putIfAbsent(name, () => []).add(student);
@@ -69,6 +72,12 @@ class AttendanceReportView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
+        if (details == null)
+          OutlinedButton.icon(
+            onPressed: exporting ? null : onShowDetails,
+            icon: const Icon(Icons.groups_rounded),
+            label: const Text('Ver alunos por turma'),
+          ),
         ...grouped.entries.map((entry) {
           final students = entry.value;
           final present = students.where(_isPresent).length;

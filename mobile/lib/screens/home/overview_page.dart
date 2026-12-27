@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../config/app_config.dart';
 import '../../models/app_user.dart';
 import '../../services/api_client.dart';
+import '../../services/session_updates.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/brand.dart';
 
@@ -12,11 +13,13 @@ class OverviewPage extends StatefulWidget {
     required this.api,
     required this.user,
     required this.refreshSignal,
+    required this.sessionUpdate,
   });
 
   final ApiClient api;
   final AppUser user;
   final ValueNotifier<int> refreshSignal;
+  final ValueNotifier<Map<String, dynamic>?> sessionUpdate;
 
   @override
   State<OverviewPage> createState() => _OverviewPageState();
@@ -32,13 +35,32 @@ class _OverviewPageState extends State<OverviewPage> {
   void initState() {
     super.initState();
     widget.refreshSignal.addListener(_load);
+    widget.sessionUpdate.addListener(_applyUpdate);
     _load();
   }
 
   @override
   void dispose() {
     widget.refreshSignal.removeListener(_load);
+    widget.sessionUpdate.removeListener(_applyUpdate);
     super.dispose();
+  }
+
+  /// A fila nova já veio no aviso; só busca quando ele não basta.
+  void _applyUpdate() {
+    final update = widget.sessionUpdate.value;
+    if (update == null || !mounted) return;
+    final merged = mergeSessionUpdate(
+      _session,
+      update,
+      classroomId: widget.user.classroomId,
+      now: DateTime.now(),
+    );
+    if (merged == null) {
+      _load();
+    } else {
+      setState(() => _session = merged);
+    }
   }
 
   Future<void> _load() async {
