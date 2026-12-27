@@ -46,7 +46,14 @@ Alunos e integrantes da monitoria registram a própria previsão; o login compar
 | POST | `/sessions/:id/release-next` | gestor/monitor/líder | Gestor pode antecipar dentro da operação; monitor/líder aguardam cooldown zero |
 | POST | `/sessions/:id/end` | gestor | Encerrar e avançar o próximo rodízio |
 
-O namespace Socket.IO `/live` aceita o JWT em `auth.token`. Eventos: `session.updated` e `classroom.released`.
+O namespace Socket.IO `/live` aceita o JWT em `auth.token`. O acesso temporário
+do primeiro cadastro é recusado, e uma conta desativada é desconectada na hora.
+
+| Evento | Quem recebe | O que traz |
+|---|---|---|
+| `session.updated` com `scope: "session"` | todos | a sessão completa, em `session` |
+| `session.updated` com `scope: "answers"` | gestão e representante das turmas que mudaram | só o aviso; juntado a cada 3 segundos |
+| `classroom.released` | todos | a sala liberada |
 
 ## Punições e atualização
 
