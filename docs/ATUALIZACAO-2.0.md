@@ -2,7 +2,7 @@
 
 ## O que mudou
 
-- 517 alunos reais importados em 12 turmas, usando somente matrícula, nome,
+- Importação de alunos em 12 turmas, usando somente matrícula, nome,
   nascimento e turma.
 - Primeiro acesso por matrícula e data de nascimento; depois o aluno cadastra
   o próprio e-mail e uma senha.
@@ -23,24 +23,7 @@
 
 ## Aplicar pelo WSL
 
-Deixe `cade_meu_rango_fixed.zip` em `C:\Users\Erick\Downloads` e execute:
-
-```bash
-ZIP="$(find /mnt/c/Users/Erick/Downloads -maxdepth 1 -type f -name 'cade_meu_rango_fixed*.zip' -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"; unzip -p "$ZIP" cade_meu_rango/scripts/update-from-windows-downloads.sh | bash -s -- "$ZIP" "$HOME/projetos/cade_meu_rango"
-```
-
-O atualizador preserva o banco, `.env`, uploads e APKs, e não inicia o Docker.
-Depois rode:
-
-```bash
-cd ~/projetos/cade_meu_rango
-./rango.sh rebuild-api
-./rango.sh build-apk lan
-```
-
-O primeiro comando aplica a migração, executa o seed idempotente e verifica o
-encaminhamento do WSL. O segundo valida o Flutter e gera
-`cade-meu-rango-lan.apk` na raiz do projeto.
+Veja [`WSL.md`](WSL.md).
 
 ## Acessos iniciais
 
