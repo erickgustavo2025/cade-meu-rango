@@ -7,9 +7,14 @@ import {
   UserRole,
 } from "@prisma/client";
 import { hash } from "bcrypt";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { dateAtTimeInTimeZone } from "./seed-date";
+import {
+  LOCAL_PASSWORD,
+  assertPasswordsFor,
+  isLocalDatabase,
+  readPasswords,
+} from "./seed-passwords";
+import { loadStudents } from "./seed-students";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL não configurada");
@@ -73,13 +78,6 @@ const classrooms = [
   },
 ] as const;
 
-interface StudentSeed {
-  enrollment: string;
-  name: string;
-  birthDate: string;
-  classroomCode: string;
-}
-
 function schoolDate(timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -92,24 +90,35 @@ function schoolDate(timeZone: string): string {
   return `${value("year")}-${value("month")}-${value("day")}`;
 }
 
-function representativePassword(code: string): string {
-  const prefix = process.env.REPRESENTATIVE_PASSWORD_PREFIX ?? "Rango";
-  return `${prefix}@${code.replaceAll("-", "")}`;
-}
-
-async function loadStudents(): Promise<StudentSeed[]> {
-  const path = resolve(process.cwd(), "prisma/data/students.json");
-  const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
-  if (!Array.isArray(parsed) || parsed.length === 0) {
-    throw new Error("Base sanitizada de alunos ausente ou vazia");
-  }
-  return parsed as StudentSeed[];
+function representativeOf(room: { code: string }): string {
+  return `rep.${room.code.toLowerCase()}`;
 }
 
 async function main(): Promise<void> {
-  const demoPassword = await hash(
-    process.env.DEMO_PASSWORD ?? "Rango@2026",
-    12,
+  const local = isLocalDatabase(process.env);
+  const passwords = readPasswords(
+    process.env,
+    classrooms.map((room) => room.code),
+  );
+  const students = await loadStudents(local);
+  const existing = new Set(
+    (
+      await prisma.user.findMany({
+        where: {
+          enrollment: { in: ["gestor", ...classrooms.map(representativeOf)] },
+        },
+        select: { enrollment: true },
+      })
+    ).map((user) => user.enrollment),
+  );
+  assertPasswordsFor(
+    {
+      manager: !existing.has("gestor"),
+      classroomCodes: classrooms
+        .filter((room) => !existing.has(representativeOf(room)))
+        .map((room) => room.code),
+    },
+    passwords,
   );
   const roomRecords = [];
 
@@ -122,71 +131,40 @@ async function main(): Promise<void> {
           name: room.name,
           color: room.color,
           baseOrder: room.baseOrder,
-          active: true,
         },
       }),
     );
   }
   const roomByCode = new Map(roomRecords.map((room) => [room.code, room]));
 
-  const gestor = await prisma.user.upsert({
-    where: { enrollment: "gestor" },
-    create: {
-      enrollment: "gestor",
-      name: "Gestão escolar",
-      role: UserRole.GESTOR,
-      passwordHash: demoPassword,
-      activatedAt: new Date(),
-    },
-    update: {
-      name: "Gestão escolar",
-      role: UserRole.GESTOR,
-      passwordHash: demoPassword,
-      activatedAt: new Date(),
-      classroomId: null,
-      active: true,
-    },
-  });
-
-  await prisma.user.updateMany({
-    where: {
-      OR: [
-        {
-          enrollment: {
-            in: ["cozinha", "funcionario", "monitor", "lider.monitoria"],
-          },
-        },
-        { enrollment: { startsWith: "aluno." } },
-      ],
-    },
-    data: { active: false },
-  });
+  // Rodar de novo não troca senha nem religa conta desligada.
+  const gestor =
+    (await prisma.user.findUnique({ where: { enrollment: "gestor" } })) ??
+    (await prisma.user.create({
+      data: {
+        enrollment: "gestor",
+        name: "Gestão escolar",
+        role: UserRole.GESTOR,
+        passwordHash: await hash(passwords.manager!, 12),
+        activatedAt: new Date(),
+      },
+    }));
 
   for (const room of roomRecords) {
-    const slug = room.code.toLowerCase();
-    const representativeHash = await hash(
-      representativePassword(room.code),
-      12,
-    );
-    const representative = await prisma.user.upsert({
-      where: { enrollment: `rep.${slug}` },
-      create: {
-        enrollment: `rep.${slug}`,
-        name: `Representante e vice — ${room.name}`,
-        passwordHash: representativeHash,
-        activatedAt: new Date(),
-        role: UserRole.REPRESENTANTE,
-        classroomId: room.id,
-      },
-      update: {
-        name: `Representante e vice — ${room.name}`,
-        passwordHash: representativeHash,
-        activatedAt: new Date(),
-        role: UserRole.REPRESENTANTE,
-        classroomId: room.id,
-        active: true,
-      },
-    });
+    const enrollment = representativeOf(room);
+    const name = `Representante e vice — ${room.name}`;
+    const representative = existing.has(enrollment)
+      ? await prisma.user.update({ where: { enrollment }, data: { name } })
+      : await prisma.user.create({
+          data: {
+            enrollment,
+            name,
+            passwordHash: await hash(passwords.representatives[room.code]!, 12),
+            activatedAt: new Date(),
+            role: UserRole.REPRESENTANTE,
+            classroomId: room.id,
+          },
+        });
     const startsOn = new Date("2026-01-01T00:00:00.000Z");
     await prisma.classroomRepresentative.upsert({
       where: {
@@ -197,11 +175,10 @@ async function main(): Promise<void> {
         },
       },
       create: { classroomId: room.id, userId: representative.id, startsOn },
-      update: { endsOn: null },
+      update: {},
     });
   }
 
-  const students = await loadStudents();
   const invalidClassrooms = [
     ...new Set(
       students
@@ -232,7 +209,6 @@ async function main(): Promise<void> {
             name: student.name,
             birthDate: new Date(`${student.birthDate}T00:00:00.000Z`),
             classroomId: room.id,
-            active: true,
           },
         });
       }),
@@ -280,8 +256,11 @@ async function main(): Promise<void> {
   console.log(
     `Seed concluído: ${students.length} alunos e ${roomRecords.length} turmas.`,
   );
-  console.log("Gestão: gestor / Rango@2026 (ou DEMO_PASSWORD)");
-  console.log("Representantes: veja docs/ACESSOS-DEMONSTRACAO.md");
+  if (local) {
+    console.log(
+      `Banco de teste: gestor e rep.<turma> entram com ${process.env.DEMO_PASSWORD ? "DEMO_PASSWORD" : LOCAL_PASSWORD}.`,
+    );
+  }
 }
 
 main()
