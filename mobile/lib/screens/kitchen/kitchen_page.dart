@@ -236,9 +236,9 @@ class _OperationCard extends StatelessWidget {
                     onPressed: acting || !canStart ? null : () => onAction('start'),
                     icon: const Icon(Icons.play_arrow_rounded),
                     label: Text(
-                      canStart
+                      firstRelease == null || canStart
                           ? 'Iniciar'
-                          : 'Disponível às ${firstRelease == null ? '--:--' : _clock(firstRelease)}',
+                          : 'Disponível às ${_clock(firstRelease)}',
                     ),
                   ),
                 if (status == 'EM_ANDAMENTO') ...[
