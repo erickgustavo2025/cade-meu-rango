@@ -4,6 +4,7 @@ import { JwtModule } from "@nestjs/jwt";
 import type { SignOptions } from "jsonwebtoken";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
+import { LoginAttempts } from "./login-attempts";
 
 @Module({
   imports: [
@@ -23,7 +24,7 @@ import { AuthService } from "./auth.service";
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService],
+  providers: [AuthService, LoginAttempts],
   exports: [JwtModule],
 })
 export class AuthModule {}

@@ -12,6 +12,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { CompleteRegistrationDto } from "./dto/complete-registration.dto";
 import { FirstAccessDto } from "./dto/first-access.dto";
 import { LoginDto } from "./dto/login.dto";
+import { LoginAttempts } from "./login-attempts";
 
 const AUTH_USER_INCLUDE = {
   classroom: {
@@ -35,6 +36,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
+    private readonly attempts: LoginAttempts,
   ) {}
 
   async login(dto: LoginDto) {
@@ -49,18 +51,26 @@ export class AuthService {
       include: AUTH_USER_INCLUDE,
     });
 
-    if (!user?.active || !user.passwordHash || !user.activatedAt) {
+    const attemptKey = `login:${user?.id ?? identifier.toLowerCase()}`;
+    this.attempts.assertAllowed(attemptKey);
+    const valid =
+      user?.active &&
+      user.passwordHash &&
+      user.activatedAt &&
+      (await compare(dto.password, user.passwordHash));
+    if (!valid) {
+      this.attempts.fail(attemptKey);
       throw new UnauthorizedException("Usuário/e-mail ou senha inválida");
     }
-    if (!(await compare(dto.password, user.passwordHash))) {
-      throw new UnauthorizedException("Usuário/e-mail ou senha inválida");
-    }
+    this.attempts.succeed(attemptKey);
 
     return this.createLoginResponse(user);
   }
 
   async firstAccess(dto: FirstAccessDto) {
     const enrollment = dto.enrollment.trim();
+    const attemptKey = `primeiro-acesso:${enrollment}`;
+    this.attempts.assertAllowed(attemptKey);
     const birthDate = parseDateOnly(dto.birthDate, "data de nascimento");
     const user = await this.prisma.user.findUnique({
       where: { enrollment },
@@ -72,6 +82,7 @@ export class AuthService {
       PERSONAL_STUDENT_ROLES.includes(user.role) &&
       user.birthDate.getTime() === birthDate.getTime();
     if (!validStudent) {
+      this.attempts.fail(attemptKey);
       throw new UnauthorizedException(
         "Matrícula ou data de nascimento inválida",
       );

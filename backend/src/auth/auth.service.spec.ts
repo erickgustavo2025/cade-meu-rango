@@ -2,6 +2,7 @@ import { UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { UserRole } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { LoginAttempts } from "./login-attempts";
 import { AuthService } from "./auth.service";
 
 const classroom = {
@@ -40,6 +41,7 @@ describe("AuthService: primeiro acesso", () => {
   const service = new AuthService(
     { user } as unknown as PrismaService,
     jwt as unknown as JwtService,
+    new LoginAttempts(),
   );
 
   beforeEach(() => jest.clearAllMocks());
