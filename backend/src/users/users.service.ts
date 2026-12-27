@@ -70,13 +70,17 @@ export class UsersService {
     });
   }
 
-  async monitoringTeam() {
+  async monitoringTeam(withCandidates = true) {
     const candidates = await this.prisma.user.findMany({
       where: {
         active: true,
         birthDate: { not: null },
         classroomId: { not: null },
-        role: { in: STUDENT_ROLES },
+        role: {
+          in: withCandidates
+            ? STUDENT_ROLES
+            : [UserRole.LIDER_MONITORIA, UserRole.MONITORIA_GERAL],
+        },
       },
       select: SAFE_USER_SELECT,
       orderBy: [{ classroom: { baseOrder: "asc" } }, { name: "asc" }],
@@ -89,7 +93,7 @@ export class UsersService {
       monitors: candidates.filter(
         (candidate) => candidate.role === UserRole.MONITORIA_GERAL,
       ),
-      candidates,
+      ...(withCandidates ? { candidates } : {}),
     };
   }
 

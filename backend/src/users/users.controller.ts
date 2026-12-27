@@ -37,8 +37,8 @@ export class UsersController {
 
   @Roles(UserRole.GESTOR)
   @Get("monitoring-team")
-  monitoringTeam() {
-    return this.users.monitoringTeam();
+  monitoringTeam(@Query("candidates") candidates?: string) {
+    return this.users.monitoringTeam(candidates !== "false");
   }
 
   @Roles(UserRole.GESTOR)
