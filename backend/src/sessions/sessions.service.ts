@@ -39,24 +39,8 @@ import { UpdateIntervalsDto } from "./dto/update-intervals.dto";
 import { UpdateOrderDto } from "./dto/update-order.dto";
 import { UpdateSessionSettingsDto } from "./dto/update-session-settings.dto";
 import { LiveGateway } from "./live.gateway";
+import { SESSION_INCLUDE } from "./session-include";
 import { buildRotation } from "./rotation";
-
-const SESSION_INCLUDE = {
-  releases: {
-    include: {
-      classroom: {
-        select: {
-          id: true,
-          name: true,
-          code: true,
-          color: true,
-          logoUrl: true,
-        },
-      },
-    },
-    orderBy: { effectivePosition: "asc" as const },
-  },
-} as const;
 
 const STUDENT_ROLES: UserRole[] = [
   UserRole.ALUNO,
@@ -403,7 +387,7 @@ export class SessionsService {
         updatedById: actor.id,
       },
     });
-    this.live.sessionUpdated(id);
+    this.live.answersChanged(id, [actor.classroomId]);
     return intent;
   }
 
@@ -691,7 +675,10 @@ export class SessionsService {
       entityId: id,
       after: { count: students.length, source },
     });
-    this.live.sessionUpdated(id);
+    this.live.answersChanged(
+      id,
+      students.map((student) => student.classroomId),
+    );
     return { updated: students.length };
   }
 
@@ -803,7 +790,10 @@ export class SessionsService {
       entityId: id,
       after: { count: students.length, source },
     });
-    this.live.sessionUpdated(id);
+    this.live.answersChanged(
+      id,
+      students.map((student) => student.classroomId),
+    );
     return { updated: students.length };
   }
 

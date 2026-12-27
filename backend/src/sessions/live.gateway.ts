@@ -1,3 +1,4 @@
+import { Logger, OnModuleDestroy } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import {
   OnGatewayConnection,
@@ -6,6 +7,9 @@ import {
 } from "@nestjs/websockets";
 import { Server, Socket } from "socket.io";
 import { PrismaService } from "../prisma/prisma.service";
+import { SESSION_INCLUDE } from "./session-include";
+
+const ANSWERS_DELAY_MS = 3_000;
 
 interface LiveTokenPayload {
   sub: string;
@@ -17,7 +21,14 @@ interface LiveTokenPayload {
   cors: { origin: true, credentials: false },
   transports: ["websocket", "polling"],
 })
-export class LiveGateway implements OnGatewayConnection {
+export class LiveGateway implements OnGatewayConnection, OnModuleDestroy {
+  private readonly logger = new Logger(LiveGateway.name);
+  private readonly answers = new Map<
+    string,
+    { classroomIds: Set<string>; timer: NodeJS.Timeout }
+  >();
+  private readonly broadcasting = new Map<string, { again: boolean }>();
+
   @WebSocketServer()
   private readonly server!: Server;
 
@@ -51,17 +62,85 @@ export class LiveGateway implements OnGatewayConnection {
       });
       if (!user?.active) throw new Error("inactive");
       await client.join(`role:${user.role}`);
-      if (user.classroomId) await client.join(`classroom:${user.classroomId}`);
+      if (user.classroomId) {
+        await client.join(`classroom:${user.classroomId}`);
+        if (user.role === "REPRESENTANTE") {
+          await client.join(`representante:${user.classroomId}`);
+        }
+      }
     } catch {
       client.disconnect(true);
     }
   }
 
+  onModuleDestroy(): void {
+    for (const { timer } of this.answers.values()) clearTimeout(timer);
+    this.answers.clear();
+  }
+
+  /** Mudou a fila: todo mundo recebe, já com os dados, sem precisar buscar. */
   sessionUpdated(sessionId: string): void {
-    this.server.emit("session.updated", {
+    const running = this.broadcasting.get(sessionId);
+    if (running) {
+      running.again = true;
+      return;
+    }
+    void this.broadcast(sessionId);
+  }
+
+  /** Mudou uma resposta: só a gestão e a representação da sala recebem. */
+  answersChanged(
+    sessionId: string,
+    classroomIds: ReadonlyArray<string | null>,
+  ): void {
+    let entry = this.answers.get(sessionId);
+    if (!entry) {
+      const timer = setTimeout(
+        () => this.sendAnswers(sessionId),
+        ANSWERS_DELAY_MS,
+      );
+      entry = { classroomIds: new Set(), timer };
+      this.answers.set(sessionId, entry);
+    }
+    for (const id of classroomIds) if (id) entry.classroomIds.add(id);
+  }
+
+  private sendAnswers(sessionId: string): void {
+    const entry = this.answers.get(sessionId);
+    this.answers.delete(sessionId);
+    if (!entry) return;
+    const rooms = [...entry.classroomIds].map((id) => `representante:${id}`);
+    this.server.to(["role:GESTOR", ...rooms]).emit("session.updated", {
       sessionId,
+      scope: "answers",
       at: new Date().toISOString(),
     });
+  }
+
+  private async broadcast(sessionId: string): Promise<void> {
+    const state = { again: false };
+    this.broadcasting.set(sessionId, state);
+    try {
+      do {
+        state.again = false;
+        const session = await this.prisma.mealSession.findUnique({
+          where: { id: sessionId },
+          include: SESSION_INCLUDE,
+        });
+        // Mudou durante a leitura: lê de novo e manda só a última versão.
+        if (state.again) continue;
+        this.server.emit("session.updated", {
+          sessionId,
+          scope: "session",
+          session,
+          at: new Date().toISOString(),
+        });
+      } while (state.again);
+    } catch (error) {
+      this.logger.error(`Aviso da sessão ${sessionId} não saiu`, error);
+    } finally {
+      this.broadcasting.delete(sessionId);
+    }
   }
 
   classroomReleased(sessionId: string, classroomId: string): void {
