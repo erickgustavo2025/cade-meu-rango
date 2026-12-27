@@ -1,5 +1,7 @@
 # Cadê Meu Rango
 
+**Português** · [English](README.en.md)
+
 MVP para organizar a merenda escolar sem QR Code ou check-in individual. O sistema reúne previsão de refeições, chamada feita pelo representante, cardápio semanal por imagem, rodízio de salas, punições com período e liberação ao vivo.
 
 ## O que já está implementado
