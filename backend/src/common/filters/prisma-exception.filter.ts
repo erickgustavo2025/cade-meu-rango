@@ -24,8 +24,9 @@ export class PrismaExceptionFilter implements ExceptionFilter {
           HttpStatus.BAD_REQUEST,
           "O registro informado está em uso ou não existe",
         ];
+      // P2007 e P2023: o código do endereço nem tem o formato de um código.
+      case "P2007":
       case "P2023":
-        return [HttpStatus.BAD_REQUEST, "Identificador inválido"];
       case "P2025":
         return [HttpStatus.NOT_FOUND, "Registro não encontrado"];
       default:
