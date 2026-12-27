@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      database:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: teste
+          POSTGRES_USER: teste
+          POSTGRES_PASSWORD: teste
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U teste"
+          --health-interval 5s
+          --health-retries 20
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://teste:teste@localhost:5432/teste
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx prisma migrate deploy
+      - run: npx prisma db seed
+      - run: npm run test:e2e
+
+  app:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - run: flutter build web --release --dart-define=API_BASE_URL=http://127.0.0.1:3000/api
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-web
+          path: mobile/build/web
+          retention-days: 3
+
+  compose:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sobe como em um clone novo
+        run: |
+          cp .env.example .env
+          docker compose up --build --detach
+          for _ in $(seq 60); do
+            curl -fsS http://localhost:3000/api/health && exit 0
+            sleep 3
+          done
+          docker compose logs --tail 80
+          exit 1
+      - name: Entra com a conta de teste
+        run: |
+          curl -fsS http://localhost:3000/api/auth/login \
+            -H 'content-type: application/json' \
+            -d '{"identifier":"gestor","password":"almoco-teste-1"}' \
+            | jq -e '.user.role == "GESTOR"'
