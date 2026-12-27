@@ -5,6 +5,7 @@ import '../services/api_client.dart';
 import '../services/auth_session.dart';
 import '../theme/app_theme.dart';
 import '../widgets/brand.dart';
+import '../widgets/server_waking_notice.dart';
 
 enum _AuthMode { login, firstAccess, registration }
 
@@ -78,12 +79,10 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } on ApiException catch (error) {
       if (mounted) _message(error.message);
+    } on ConnectionException catch (error) {
+      if (mounted) _message(error.toString());
     } catch (_) {
-      if (mounted) {
-        _message(
-          'Não foi possível alcançar o servidor. Confira se a API está online.',
-        );
-      }
+      if (mounted) _message('Algo deu errado. Tente de novo.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -135,6 +134,20 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       const Center(child: RangoLogo()),
                       const SizedBox(height: 26),
+                      if (widget.session.notice != null) ...[
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            widget.session.notice!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: RangoColors.cream,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       Container(
                         padding: const EdgeInsets.all(22),
                         decoration: BoxDecoration(
@@ -196,6 +209,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                       ),
+                      ServerWakingNotice(waker: widget.session.waker),
                       const SizedBox(height: 16),
                       const Text(
                         'Gestão e representantes entram com usuário e senha. '
