@@ -17,5 +17,12 @@ export function validateEnvironment(config: Environment): Environment {
     throw new Error("PORT precisa ser uma porta TCP válida");
   }
 
-  return { ...config, PORT: port };
+  // Quantos servidores ficam na frente da API (0 = ninguém). Um número maior
+  // que o real deixaria o cliente inventar o próprio endereço.
+  const hops = Number(config.TRUST_PROXY_HOPS ?? 0);
+  if (!Number.isInteger(hops) || hops < 0 || hops > 5) {
+    throw new Error("TRUST_PROXY_HOPS precisa ser um número de 0 a 5");
+  }
+
+  return { ...config, PORT: port, TRUST_PROXY_HOPS: hops };
 }

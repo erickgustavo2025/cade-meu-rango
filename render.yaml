@@ -21,6 +21,9 @@ services:
         value: https://cade-meu-rango.vercel.app
       - key: PUBLIC_BASE_URL
         value: https://cade-meu-rango-api.onrender.com
+      # servidores entre o aparelho e a API; ver docs/API.md
+      - key: TRUST_PROXY_HOPS
+        value: "1"
       - key: UPLOAD_DIR
         value: /app/uploads
       - key: SCHOOL_TIMEZONE

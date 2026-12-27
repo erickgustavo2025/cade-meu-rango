@@ -57,4 +57,17 @@ O namespace Socket.IO `/live` aceita o JWT em `auth.token`. Eventos: `session.up
 | GET | `/app-releases/check` | público | Comparar `platform` e `versionCode` |
 | POST | `/app-releases` | gestor | Publicar URL, versão, SHA-256 e notas |
 
+## Limite de acessos
+
+- 10 senhas erradas na mesma conta em 15 minutos bloqueiam só aquela conta.
+- Quem já entrou tem 180 pedidos por minuto, contados pela conta.
+- Quem não entrou tem 1.500 pedidos por minuto por endereço, porque a escola
+  inteira sai pela mesma rede.
+
+`TRUST_PROXY_HOPS` diz quantos servidores ficam entre o aparelho e a API: 0 na
+própria máquina, 1 com um Nginx ou Caddy na frente. Em hospedagem pronta,
+confira na documentação dela. Um número maior que o real deixa o aparelho
+inventar o próprio endereço. A contagem fica na memória, então vale para uma
+API só e zera quando ela reinicia.
+
 Erros usam os códigos HTTP adequados e retornam `message`. Todos os corpos JSON passam por whitelist e campos desconhecidos são rejeitados.
