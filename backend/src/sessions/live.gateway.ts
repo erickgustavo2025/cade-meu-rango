@@ -14,6 +14,7 @@ const ANSWERS_DELAY_MS = 3_000;
 interface LiveTokenPayload {
   sub: string;
   role: string;
+  purpose?: "ACCESS" | "ACCOUNT_SETUP";
 }
 
 @WebSocketGateway({
@@ -56,6 +57,11 @@ export class LiveGateway implements OnGatewayConnection, OnModuleDestroy {
         issuer: "cade-meu-rango-api",
         audience: "cade-meu-rango-app",
       });
+      // O acesso temporário do primeiro cadastro serve só para criar a senha.
+      if (payload.purpose === "ACCOUNT_SETUP") throw new Error("setup");
+      // Entra na sala da conta antes da consulta: se ela for desativada neste
+      // instante, a desconexão também alcança este aparelho.
+      await client.join(`conta:${payload.sub}`);
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
         select: { active: true, classroomId: true, role: true },
@@ -76,6 +82,11 @@ export class LiveGateway implements OnGatewayConnection, OnModuleDestroy {
   onModuleDestroy(): void {
     for (const { timer } of this.answers.values()) clearTimeout(timer);
     this.answers.clear();
+  }
+
+  /** Conta desativada sai na hora, em todos os aparelhos. */
+  disconnectUser(userId: string): void {
+    this.server.in(`conta:${userId}`).disconnectSockets(true);
   }
 
   /** Mudou a fila: todo mundo recebe, já com os dados, sem precisar buscar. */

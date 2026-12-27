@@ -9,6 +9,7 @@ import { hash } from "bcrypt";
 import { AuditService } from "../audit/audit.service";
 import { AuthorizedUser } from "../common/types/authorized-user";
 import { PrismaService } from "../prisma/prisma.service";
+import { LiveGateway } from "../sessions/live.gateway";
 import { AssignMonitoringTeamDto } from "./dto/assign-monitoring-team.dto";
 import { CreateUserDto } from "./dto/create-user.dto";
 import { UpdateUserDto } from "./dto/update-user.dto";
@@ -39,6 +40,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly live: LiveGateway,
   ) {}
 
   async listStudents(classroomId: string, actor: AuthorizedUser) {
@@ -226,6 +228,7 @@ export class UsersService {
       before,
       after: user,
     });
+    if (!user.active) this.live.disconnectUser(id);
     return user;
   }
 
