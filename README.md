@@ -58,7 +58,7 @@ docker compose up --build
 
 A primeira subida executa a migração e um seed idempotente. Teste a API em `http://localhost:3000/api/health`.
 
-O seed inclui os **517 alunos fornecidos**, distribuídos em 12 turmas, os 12 logins compartilhados de representante/vice e uma sessão vazia para o dia. Ele importa apenas nome, matrícula, nascimento e turma; não leva para o projeto senhas, saldos, inventário ou cargos do sistema de origem. Veja todos os acessos iniciais em [docs/ACESSOS-DEMONSTRACAO.md](docs/ACESSOS-DEMONSTRACAO.md).
+O seed inclui os **517 alunos fornecidos**, distribuídos em 12 turmas, os 12 logins compartilhados de representante/vice e uma sessão vazia para o dia. Ele importa apenas nome, matrícula, nascimento e turma; não leva para o projeto senhas, saldos, inventário ou cargos do sistema de origem. Veja todos os acessos iniciais em [docs/ACESSOS.md](docs/ACESSOS.md).
 
 ## Atualizar o projeto no WSL pelo Downloads do Windows
 

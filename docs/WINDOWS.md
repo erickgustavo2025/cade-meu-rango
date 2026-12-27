@@ -120,10 +120,9 @@ o app antigo, ele consulta a versão publicada e mostra o popup de atualização
 
 ## 6. Acessos iniciais
 
-O gestor entra com `gestor` / `Rango@2026`. Cada turma tem um login
-compartilhado de representante e vice; por exemplo, o 2º A ADM usa
-`rep.2a-adm` / `Rango@2AADM`. A lista completa está em
-[`ACESSOS-DEMONSTRACAO.md`](ACESSOS-DEMONSTRACAO.md).
+A gestão entra com `gestor` e cada turma tem um login compartilhado de
+representante e vice, como `rep.2a-adm`. A senha de teste e a troca de senhas
+estão em [`ACESSOS.md`](ACESSOS.md).
 
 Os alunos fazem o primeiro acesso com matrícula + data de nascimento e então
 cadastram seu e-mail e senha. O gestor escolhe no aplicativo um líder e três

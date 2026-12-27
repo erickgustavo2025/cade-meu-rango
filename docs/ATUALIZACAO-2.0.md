@@ -44,8 +44,7 @@ encaminhamento do WSL. O segundo valida o Flutter e gera
 
 ## Acessos iniciais
 
-- Gestão: `gestor` / `Rango@2026`.
-- Representantes: veja `docs/ACESSOS-DEMONSTRACAO.md`.
+- Gestão e representantes: veja [`ACESSOS.md`](ACESSOS.md).
 - Alunos: matrícula + nascimento na tela **Primeiro acesso**.
 
 As contas de aluno já cadastradas e a equipe de monitoria escolhida são

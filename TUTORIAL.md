@@ -25,7 +25,7 @@ Escolha um aluno da base e faça o primeiro acesso com matrícula + nascimento. 
 
 ### 3. Representante — 1 minuto
 
-Entre com `rep.2a-adm` / `Rango@2AADM`.
+Entre com `rep.2a-adm`.
 
 - marque um aluno como presente e vai comer, outro como presente e não vai comer e outro como ausente;
 - destaque que o representante só vê alunos da própria sala;
