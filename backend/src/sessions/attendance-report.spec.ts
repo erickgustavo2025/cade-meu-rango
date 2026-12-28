@@ -44,6 +44,20 @@ describe("attendance reports", () => {
     expect(result.readUInt32LE(centralOffset)).toBe(0x02014b50);
   });
 
+  it("preserva nomes longos e pagina a ata de 517 alunos fictícios", () => {
+    const rows = Array.from({ length: 517 }, (_, index) => ({
+      ...data.rows[0]!,
+      student: `Aluno fictício de nome muito comprido da Silva ${index + 1}`,
+      enrollment: String(index + 1),
+    }));
+    const pdf = buildAttendancePdf({ ...data, rows }).toString("latin1");
+    expect(pdf.match(/Aluno fictício/g)).toHaveLength(517);
+    expect(pdf).toContain("Silva 517");
+    expect(pdf).toContain("Página 29 de 29");
+    expect(pdf.match(/Assinatura:/g)).toHaveLength(29);
+    expect(pdf).toContain("/MediaBox [0 0 842 595]");
+  });
+
   it("creates a PDF with a valid xref pointer", () => {
     const result = buildAttendancePdf(data);
     expect(result.subarray(0, 8).toString("latin1")).toBe("%PDF-1.4");

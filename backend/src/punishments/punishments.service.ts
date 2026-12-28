@@ -4,9 +4,13 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { MealSessionStatus, ReleaseSource } from "@prisma/client";
-import { createHash } from "node:crypto";
+import { ConfigService } from "@nestjs/config";
 import { AuditService } from "../audit/audit.service";
-import { addSeconds, parseDateOnly } from "../common/date/date.utils";
+import {
+  addSeconds,
+  dateInTimeZone,
+  parseDateOnly,
+} from "../common/date/date.utils";
 import { PrismaService } from "../prisma/prisma.service";
 import { LiveGateway } from "../sessions/live.gateway";
 import { CreatePunishmentDto } from "./dto/create-punishment.dto";
@@ -15,6 +19,7 @@ import { CreatePunishmentDto } from "./dto/create-punishment.dto";
 export class PunishmentsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
     private readonly audit: AuditService,
     private readonly live: LiveGateway,
   ) {}
@@ -34,6 +39,16 @@ export class PunishmentsService {
   async create(dto: CreatePunishmentDto, actorId: string) {
     const startsOn = parseDateOnly(dto.startsOn, "startsOn");
     const endsOn = parseDateOnly(dto.endsOn, "endsOn");
+    const today = parseDateOnly(
+      dateInTimeZone(
+        new Date(),
+        this.config.get("SCHOOL_TIMEZONE", "America/Sao_Paulo"),
+      ),
+    );
+    if (startsOn < today)
+      throw new BadRequestException(
+        "A punição não pode começar em uma data passada",
+      );
     if (endsOn < startsOn) {
       throw new BadRequestException(
         "A data final deve ser igual ou posterior à inicial",
@@ -44,15 +59,28 @@ export class PunishmentsService {
     });
     if (!classroom) throw new NotFoundException("Sala não encontrada");
 
-    const punishment = await this.prisma.classPunishment.create({
-      data: {
-        classroomId: dto.classroomId,
-        startsOn,
-        endsOn,
-        reason: dto.reason.trim(),
-        createdById: actorId,
-      },
-      include: { classroom: true },
+    const punishment = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM classrooms WHERE id = ${dto.classroomId}::uuid FOR UPDATE`;
+      const overlap = await tx.classPunishment.findFirst({
+        where: {
+          classroomId: dto.classroomId,
+          canceledAt: null,
+          startsOn: { lte: endsOn },
+          endsOn: { gte: startsOn },
+        },
+      });
+      if (overlap)
+        throw new BadRequestException("Esta sala já tem punição nesse período");
+      return tx.classPunishment.create({
+        data: {
+          classroomId: dto.classroomId,
+          startsOn,
+          endsOn,
+          reason: dto.reason.trim(),
+          createdById: actorId,
+        },
+        include: { classroom: true },
+      });
     });
     await this.audit.record({
       actorId,
@@ -122,17 +150,12 @@ export class PunishmentsService {
       const regular = baseOrder.filter(
         (release) => !punishedIds.has(release.classroomId),
       );
-      const punished = baseOrder
+      const punished = session.releases
         .filter((release) => punishedIds.has(release.classroomId))
-        .sort((a, b) => {
-          const left = createHash("sha256")
-            .update(`${session.date.toISOString()}:${a.classroomId}`)
-            .digest("hex");
-          const right = createHash("sha256")
-            .update(`${session.date.toISOString()}:${b.classroomId}`)
-            .digest("hex");
-          return left.localeCompare(right);
-        });
+        .sort((a, b) => a.effectivePosition - b.effectivePosition);
+      const manual = session.releases.some(
+        (row) => row.source === ReleaseSource.MANUAL,
+      );
       const effectiveOrder = [...regular, ...punished];
 
       await this.prisma.$transaction(async (tx) => {
@@ -149,11 +172,13 @@ export class PunishmentsService {
             data: {
               effectivePosition: index + 1,
               scheduledAt,
-              source: punishedIds.has(release.classroomId)
-                ? ReleaseSource.PUNICAO
-                : release.source === ReleaseSource.PUNICAO
-                  ? ReleaseSource.RODIZIO
-                  : release.source,
+              source: manual
+                ? ReleaseSource.MANUAL
+                : punishedIds.has(release.classroomId)
+                  ? ReleaseSource.PUNICAO
+                  : release.source === ReleaseSource.PUNICAO
+                    ? ReleaseSource.RODIZIO
+                    : release.source,
               updatedById: actorId,
             },
           });

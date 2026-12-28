@@ -108,33 +108,48 @@ export function buildAttendanceXlsx(data: AttendanceReportData): Buffer {
 
 export function buildAttendancePdf(data: AttendanceReportData): Buffer {
   const pages: string[][] = [];
-  const summaryPage = [
-    `Ata de presença e alimentação - ${formatBrazilianDate(data.date)}`,
+  const school = "ETE Advogado José David Gil Rodrigues";
+  const title = `Ata de presença e alimentação - ${formatBrazilianDate(data.date)}`;
+  const summary = [
+    school,
+    title,
     `Gerado em ${data.generatedAt}`,
-    "",
     "RESUMO POR SALA",
     "Sala                         Mat.  Pres.  Aus.  Pend.  Comem  Não comem",
-    ...data.summaries.map(
-      (item) =>
-        `${fixed(item.classroom, 28)} ${pad(item.registered, 5)} ${pad(item.present, 6)} ${pad(item.absent, 5)} ${pad(item.pending, 6)} ${pad(item.eating, 6)} ${pad(item.notEating, 9)}`,
-    ),
   ];
-  pages.push(summaryPage);
-
-  const detailLines = data.rows.map(
-    (item) =>
-      `${fixed(item.classroom, 18)} ${fixed(item.enrollment, 12)} ${fixed(item.student, 29)} ${fixed(item.attendance, 20)} ${fixed(item.meal, 10)} ${fixed(item.studentIntent, 18)}`,
-  );
-  const pageSize = 43;
-  for (let index = 0; index < detailLines.length; index += pageSize) {
-    pages.push([
-      `Ata de presença e alimentação - ${formatBrazilianDate(data.date)}`,
-      "DETALHAMENTO NOMINAL - USO RESTRITO À GESTÃO",
-      "",
-      "Sala               Matrícula    Aluno                         Presença             Almoço     Declaração",
-      ...detailLines.slice(index, index + pageSize),
-    ]);
+  for (const item of data.summaries) {
+    summary.push(
+      `${fixed(item.classroom, 28)} ${pad(item.registered, 5)} ${pad(item.present, 6)} ${pad(item.absent, 5)} ${pad(item.pending, 6)} ${pad(item.eating, 6)} ${pad(item.notEating, 9)}`,
+    );
   }
+  pages.push(summary);
+  const heading = [
+    school,
+    title,
+    "DETALHAMENTO NOMINAL - USO RESTRITO À GESTÃO",
+    "Sala               Matrícula       Aluno                                      Presença             Almoço     Declaração",
+  ];
+  let page = [...heading];
+  for (const row of data.rows) {
+    const lines: string[] = [];
+    let name = row.student.trim().replaceAll(/\s+/g, " ");
+    while (name.length > 42) {
+      const split = name.lastIndexOf(" ", 42);
+      const end = split > 0 ? split : 42;
+      lines.push(name.slice(0, end));
+      name = name.slice(end).trimStart();
+    }
+    lines.push(name);
+    if (page.length + lines.length > 43) {
+      pages.push(page);
+      page = [...heading];
+    }
+    page.push(
+      `${fixed(row.classroom, 18)} ${fixed(row.enrollment, 15)} ${fixed(lines[0]!, 42)} ${fixed(row.attendance, 20)} ${fixed(row.meal, 10)} ${fixed(row.studentIntent, 18)}`,
+    );
+    for (const line of lines.slice(1)) page.push(" ".repeat(35) + line);
+  }
+  if (page.length > heading.length) pages.push(page);
   return simplePdf(pages);
 }
 
@@ -266,10 +281,10 @@ function simplePdf(pages: string[][]): Buffer {
     `<< /Type /Pages /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`,
   );
   objects[3] = latin(
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>",
   );
   objects[4] = latin(
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>",
   );
 
   for (const [index, lines] of pages.entries()) {
@@ -277,13 +292,15 @@ function simplePdf(pages: string[][]): Buffer {
     const contentId = pageId + 1;
     const commands = lines
       .map((line, lineIndex) => {
-        const size = lineIndex === 0 ? 14 : lineIndex === 3 ? 10 : 8;
+        const size = lineIndex === 0 ? 14 : 9;
         const font = lineIndex === 0 || lineIndex === 3 ? "F2" : "F1";
-        const y = 565 - lineIndex * 11;
+        const y = 565 - lineIndex * 12;
         return `BT /${font} ${size} Tf 28 ${y} Td (${pdfEscape(line)}) Tj ET`;
       })
       .join("\n");
-    const stream = latin(commands);
+    const footer = `BT /F1 9 Tf 28 28 Td (Assinatura: ___________________________________) Tj ET
+BT /F1 9 Tf 720 28 Td (Página ${index + 1} de ${pages.length}) Tj ET`;
+    const stream = latin(commands + "\n" + footer);
     objects[pageId] = latin(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`,
     );

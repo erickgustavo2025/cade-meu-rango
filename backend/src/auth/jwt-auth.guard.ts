@@ -37,52 +37,55 @@ export class JwtAuthGuard implements CanActivate {
     const token = this.extractToken(request);
     if (!token) throw new UnauthorizedException("Token não informado");
 
+    let payload: TokenPayload;
     try {
-      const payload = await this.jwt.verifyAsync<TokenPayload>(token, {
+      payload = await this.jwt.verifyAsync<TokenPayload>(token, {
         issuer: "cade-meu-rango-api",
         audience: "cade-meu-rango-app",
       });
-      if (payload.purpose === "ACCOUNT_SETUP") {
-        throw new UnauthorizedException(
-          "Token de primeiro acesso não é uma sessão",
-        );
-      }
-      const user = await this.prisma.user.findUnique({
-        where: { id: payload.sub },
-        select: {
-          id: true,
-          enrollment: true,
-          email: true,
-          name: true,
-          role: true,
-          classroomId: true,
-          active: true,
-          classroom: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
-              color: true,
-              logoUrl: true,
-            },
-          },
-        },
-      });
-      if (!user?.active) throw new UnauthorizedException("Usuário inativo");
-      const authorizedUser: AuthorizedUser = {
-        id: user.id,
-        enrollment: user.enrollment,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        classroomId: user.classroomId,
-        classroom: user.classroom,
-      };
-      (request as Request & { user: AuthorizedUser }).user = authorizedUser;
-      return true;
     } catch {
       throw new UnauthorizedException("Token inválido ou expirado");
     }
+    if (payload.purpose === "ACCOUNT_SETUP") {
+      throw new UnauthorizedException(
+        "Token de primeiro acesso não é uma sessão",
+      );
+    }
+    // Fora do try de propósito: banco fora do ar não é sessão vencida, e o
+    // aplicativo apaga o login guardado quando recebe 401.
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: {
+        id: true,
+        enrollment: true,
+        email: true,
+        name: true,
+        role: true,
+        classroomId: true,
+        active: true,
+        classroom: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            color: true,
+            logoUrl: true,
+          },
+        },
+      },
+    });
+    if (!user?.active) throw new UnauthorizedException("Usuário inativo");
+    const authorizedUser: AuthorizedUser = {
+      id: user.id,
+      enrollment: user.enrollment,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      classroomId: user.classroomId,
+      classroom: user.classroom,
+    };
+    (request as Request & { user: AuthorizedUser }).user = authorizedUser;
+    return true;
   }
 
   private extractToken(request: Request): string | undefined {

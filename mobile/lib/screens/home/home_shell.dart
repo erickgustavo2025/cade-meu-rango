@@ -23,7 +23,23 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   final LiveService _live = LiveService();
   final ValueNotifier<int> _refreshSignal = ValueNotifier(0);
+  final _pending = ValueNotifier<bool>(false);
   int _selectedIndex = 0;
+
+  Future<bool> _confirmNavigation() async {
+    if (!_pending.value) return true;
+    return await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Alterações por salvar'),
+        content: const Text('Há marcações, ordem ou intervalos por salvar. Deseja continuar?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Voltar')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Continuar')),
+        ],
+      ),
+    ) ?? false;
+  }
   bool _updateChecked = false;
 
   @override
@@ -57,6 +73,7 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     _live.disconnect();
     _refreshSignal.dispose();
+    _pending.dispose();
     super.dispose();
   }
 
@@ -181,6 +198,7 @@ class _HomeShellState extends State<HomeShell> {
           icon: Icons.fact_check_outlined,
           selectedIcon: Icons.fact_check_rounded,
           page: RepresentativePage(
+            pending: _pending,
             api: widget.session.api,
             user: user,
             refreshSignal: _refreshSignal,
@@ -202,6 +220,7 @@ class _HomeShellState extends State<HomeShell> {
           icon: Icons.tune_outlined,
           selectedIcon: Icons.tune_rounded,
           page: ManagerPage(
+            pending: _pending,
             api: widget.session.api,
             refreshSignal: _refreshSignal,
             isLeader: user.isMonitorLeader,
@@ -227,8 +246,8 @@ class _HomeShellState extends State<HomeShell> {
           IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh_rounded)),
           PopupMenuButton<String>(
             icon: const Icon(Icons.account_circle_outlined),
-            onSelected: (value) {
-              if (value == 'logout') widget.session.logout();
+            onSelected: (value) async {
+              if (value == 'logout' && await _confirmNavigation() && mounted) widget.session.logout();
             },
             itemBuilder: (context) => [
               PopupMenuItem(
@@ -263,7 +282,11 @@ class _HomeShellState extends State<HomeShell> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) => setState(() => _selectedIndex = index),
+        onDestinationSelected: (index) async {
+          if (index != _selectedIndex && await _confirmNavigation() && mounted) {
+            setState(() => _selectedIndex = index);
+          }
+        },
         destinations: destinations
             .map(
               (destination) => NavigationDestination(

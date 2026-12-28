@@ -11,11 +11,13 @@ class RepresentativePage extends StatefulWidget {
     required this.api,
     required this.user,
     required this.refreshSignal,
+    this.pending,
   });
 
   final ApiClient api;
   final AppUser user;
   final ValueNotifier<int> refreshSignal;
+  final ValueNotifier<bool>? pending;
 
   @override
   State<RepresentativePage> createState() => _RepresentativePageState();
@@ -25,6 +27,17 @@ class _RepresentativePageState extends State<RepresentativePage> {
   Map<String, dynamic>? _session;
   List<Map<String, dynamic>> _students = [];
   final Map<String, String?> _answers = {};
+  final _draft = <String, String>{};
+
+  void _mark(String id, String status) {
+    if (_saving) return;
+    setState(() {
+      _draft[id] = status;
+      _answers[id] = status;
+      widget.pending?.value = true;
+    });
+  }
+
   final _search = TextEditingController();
   bool _loading = true;
   bool _saving = false;
@@ -44,11 +57,13 @@ class _RepresentativePageState extends State<RepresentativePage> {
     super.dispose();
   }
 
+  int _request = 0;
   Future<void> _load() async {
+    final request = ++_request;
     try {
       final rawSession = await widget.api.get('/sessions/today');
       if (rawSession is! Map) {
-        if (!mounted) return;
+        if (!mounted || request != _request) return;
         setState(() {
           _session = null;
           _students = [];
@@ -66,8 +81,12 @@ class _RepresentativePageState extends State<RepresentativePage> {
           (item) => Map<String, dynamic>.from(item as Map),
         ),
       );
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       setState(() {
+        if (_session?['id'] != session['id']) {
+          _draft.clear();
+          widget.pending?.value = false;
+        }
         _session = session;
         _students = students;
         _answers
@@ -80,11 +99,12 @@ class _RepresentativePageState extends State<RepresentativePage> {
               ),
             ),
           );
+        _answers.addAll(_draft);
         _loading = false;
         _error = null;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       setState(() {
         _loading = false;
         _error = error.toString();
@@ -93,9 +113,7 @@ class _RepresentativePageState extends State<RepresentativePage> {
   }
 
   Future<void> _save() async {
-    final selected = _answers.entries
-        .where((entry) => entry.value != null)
-        .toList();
+    final selected = _draft.entries.toList();
     if (selected.isEmpty) {
       _message('Marque pelo menos um aluno.');
       return;
@@ -107,7 +125,10 @@ class _RepresentativePageState extends State<RepresentativePage> {
             .map((entry) => {'studentId': entry.key, 'status': entry.value})
             .toList(),
       });
-      if (mounted) _message('${selected.length} presenças salvas.');
+      if (!mounted) return;
+      _draft.clear();
+      widget.pending?.value = false;
+      _message('${selected.length} presenças salvas.');
       await _load();
     } catch (error) {
       if (mounted) _message(error.toString());
@@ -315,8 +336,7 @@ class _RepresentativePageState extends State<RepresentativePage> {
                                     _answers[id] == 'PRESENTE_VAI_COMER',
                                 color: RangoColors.success,
                                 onPressed: countingOpen
-                                    ? () => setState(() =>
-                                        _answers[id] = 'PRESENTE_VAI_COMER')
+                                    ? () => _mark(id, 'PRESENTE_VAI_COMER')
                                     : null,
                               ),
                             ),
@@ -329,8 +349,7 @@ class _RepresentativePageState extends State<RepresentativePage> {
                                     'PRESENTE_NAO_VAI_COMER',
                                 color: RangoColors.gold,
                                 onPressed: countingOpen
-                                    ? () => setState(() => _answers[id] =
-                                        'PRESENTE_NAO_VAI_COMER')
+                                    ? () => _mark(id, 'PRESENTE_NAO_VAI_COMER')
                                     : null,
                               ),
                             ),

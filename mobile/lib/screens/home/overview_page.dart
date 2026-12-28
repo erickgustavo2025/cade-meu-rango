@@ -103,6 +103,7 @@ class _OverviewPageState extends State<OverviewPage> {
                 onSelected: _setIntent,
                 enabled: _session!['countingOpen'] == true,
                 opensAt: _session!['countingOpensAt'],
+                closed: _session!['status'] == 'ENCERRADA',
               ),
             ],
             const SizedBox(height: 18),
@@ -261,11 +262,13 @@ class _IntentCard extends StatelessWidget {
     required this.onSelected,
     required this.enabled,
     required this.opensAt,
+    required this.closed,
   });
   final String? selected;
   final Future<void> Function(String status) onSelected;
   final bool enabled;
   final dynamic opensAt;
+  final bool closed;
 
   @override
   Widget build(BuildContext context) {
@@ -280,27 +283,32 @@ class _IntentCard extends StatelessWidget {
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: enabled ? () => onSelected('VAI_COMER') : null,
-                    icon: Icon(selected == 'VAI_COMER' ? Icons.check_circle : Icons.restaurant),
-                    label: const Text('Vou comer'),
+                for (final choice in ['VAI_COMER', 'NAO_VAI_COMER']) ...[
+                  if (choice == 'NAO_VAI_COMER') const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      style: selected == choice ? FilledButton.styleFrom(
+                        backgroundColor: Theme.of(context).colorScheme.primary,
+                        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                      ) : null,
+                      onPressed: enabled ? () => onSelected(choice) : null,
+                      icon: Icon(selected == choice ? Icons.check_circle :
+                        choice == 'VAI_COMER' ? Icons.restaurant : Icons.block),
+                      label: Text(choice == 'VAI_COMER' ? 'Vou comer' : 'Não vou'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: enabled ? () => onSelected('NAO_VAI_COMER') : null,
-                    icon: Icon(selected == 'NAO_VAI_COMER' ? Icons.check_circle : Icons.block),
-                    label: const Text('Não vou'),
-                  ),
-                ),
+                ],
               ],
             ),
-            if (!enabled) ...[
-              const SizedBox(height: 10),
+            const SizedBox(height: 10),
+            if (selected != null)
+              Text('Você respondeu: ${selected == 'VAI_COMER' ? 'vou comer' : 'não vou comer'}'),
+            if (closed)
+              const Text('As respostas de hoje foram encerradas')
+            else if (enabled)
+              const Text('Você pode trocar a resposta até o encerramento do almoço de hoje.')
+            else
               Text('As respostas abrem às ${_time(opensAt)}.'),
-            ],
           ],
         ),
       ),

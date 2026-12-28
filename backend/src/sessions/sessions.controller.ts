@@ -164,8 +164,24 @@ export class SessionsController {
 
   @Roles(UserRole.GESTOR, UserRole.MONITORIA_GERAL, UserRole.LIDER_MONITORIA)
   @Post(":id/release-next")
-  releaseNext(@Param("id") id: string, @CurrentUser() user: AuthorizedUser) {
-    return this.sessions.releaseNext(id, user);
+  releaseNext(
+    @Param("id") id: string,
+    @CurrentUser() user: AuthorizedUser,
+    @Body("releaseId") releaseId?: string,
+  ) {
+    return this.sessions.releaseNext(id, user, releaseId);
+  }
+
+  @Roles(UserRole.GESTOR)
+  @Post(":id/reopen")
+  reopen(@Param("id") id: string, @CurrentUser() user: AuthorizedUser) {
+    return this.sessions.reopen(id, user.id);
+  }
+
+  @Roles(UserRole.GESTOR)
+  @Post(":id/undo-release")
+  undoRelease(@Param("id") id: string, @CurrentUser() user: AuthorizedUser) {
+    return this.sessions.undoRelease(id, user.id);
   }
 
   @Roles(UserRole.GESTOR)
