@@ -96,11 +96,11 @@ class _MonitorPageState extends State<MonitorPage> {
     if (_session == null) return;
     setState(() => _releasing = true);
     try {
-      await widget.api.post('/sessions/${_session!['id']}/release-next');
+      await widget.api.post('/sessions/${_session!['id']}/release-next', {'releaseId': _monitor?['next']?['id']});
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Sala liberada. O próximo cooldown começou.')),
+          const SnackBar(content: Text('Sala liberada. Aguarde o intervalo da próxima sala.')),
         );
       }
     } catch (error) {
@@ -207,7 +207,7 @@ class _MonitorPageState extends State<MonitorPage> {
                         automatic
                             ? 'Liberação automática ativada'
                             : remaining > 0
-                                ? 'Aguarde o cooldown'
+                                ? 'Aguarde o intervalo'
                                 : 'Liberar esta sala',
                       ),
                     ),

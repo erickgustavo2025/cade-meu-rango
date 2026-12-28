@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -88,8 +89,14 @@ class ApiClient {
   }
 
   Future<dynamic> _send(Future<http.Response> responseFuture) async {
-    final response = await responseFuture.timeout(const Duration(seconds: 20));
-    return _decode(response);
+    try {
+      final response = await responseFuture.timeout(const Duration(seconds: 20));
+      return _decode(response);
+    } on http.ClientException {
+      throw const ApiException('Não foi possível conectar. Confira a internet e tente novamente.', 0);
+    } on TimeoutException {
+      throw const ApiException('O servidor não respondeu. Tente novamente em instantes.', 0);
+    }
   }
 
   dynamic _decode(http.Response response) {
@@ -100,6 +107,9 @@ class ApiClient {
       } catch (_) {
         data = response.body;
       }
+    }
+    if (response.statusCode >= 500) {
+      throw ApiException('O servidor está indisponível. Tente novamente em instantes.', response.statusCode);
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final rawMessage = data is Map ? data['message'] : null;

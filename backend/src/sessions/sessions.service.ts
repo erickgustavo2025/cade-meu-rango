@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -47,6 +48,7 @@ const SESSION_INCLUDE = {
       classroom: {
         select: {
           id: true,
+          baseOrder: true,
           name: true,
           code: true,
           color: true,
@@ -131,7 +133,10 @@ export class SessionsService {
 
     const [completedSessionCount, activePunishments] = await Promise.all([
       this.prisma.mealSession.count({
-        where: { date: { lt: date }, status: MealSessionStatus.ENCERRADA },
+        where: {
+          date: { lt: date },
+          releases: { some: { releasedAt: { not: null } } },
+        },
       }),
       this.prisma.classPunishment.findMany({
         where: {
@@ -811,6 +816,7 @@ export class SessionsService {
     const session = await this.findEditableSession(id);
     const currentIds = session.releases.map((release) => release.classroomId);
     if (
+      new Set(dto.classroomIds).size !== currentIds.length ||
       dto.classroomIds.length !== currentIds.length ||
       dto.classroomIds.some((classroomId) => !currentIds.includes(classroomId))
     ) {
@@ -830,6 +836,7 @@ export class SessionsService {
           where: { sessionId_classroomId: { sessionId: id, classroomId } },
           data: {
             effectivePosition: index + 1,
+            basePosition: index + 1,
             source: ReleaseSource.MANUAL,
             updatedById: actorId,
           },
@@ -1142,6 +1149,100 @@ export class SessionsService {
     return this.findSession(id);
   }
 
+  async reopen(id: string, actorId: string) {
+    const today = parseDateOnly(
+      dateInTimeZone(
+        new Date(),
+        this.config.get("SCHOOL_TIMEZONE", "America/Sao_Paulo"),
+      ),
+    );
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.mealSession.updateMany({
+        where: { id, date: today, status: MealSessionStatus.ENCERRADA },
+        data: { status: MealSessionStatus.PAUSADA, pausedAt: new Date() },
+      });
+      if (!changed.count)
+        throw new BadRequestException(
+          "Só é possível reabrir o almoço encerrado hoje",
+        );
+      const last = await tx.classRelease.findFirst({
+        where: { sessionId: id, releasedAt: { not: null } },
+        orderBy: { releasedAt: "desc" },
+      });
+      if (last)
+        await tx.classRelease.update({
+          where: { id: last.id },
+          data: { status: ReleaseStatus.LIBERADA, closedAt: null },
+        });
+      await tx.classRelease.updateMany({
+        where: { sessionId: id, status: ReleaseStatus.IGNORADA },
+        data: { status: ReleaseStatus.AGUARDANDO, closedAt: null },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: "SESSION_REOPENED",
+          entityType: "MealSession",
+          entityId: id,
+        },
+      });
+    });
+    this.live.sessionUpdated(id);
+    return this.findSession(id);
+  }
+
+  async undoRelease(id: string, actorId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM meal_sessions WHERE id = ${id}::uuid FOR UPDATE`;
+      const session = await tx.mealSession.findUniqueOrThrow({ where: { id } });
+      const current = await tx.classRelease.findFirst({
+        where: { sessionId: id, status: ReleaseStatus.LIBERADA },
+      });
+      if (
+        session.status !== MealSessionStatus.EM_ANDAMENTO ||
+        !current?.releasedAt ||
+        Date.now() - current.releasedAt.getTime() > 10000
+      ) {
+        throw new BadRequestException(
+          "O prazo de 10 segundos para desfazer terminou",
+        );
+      }
+      const previous = await tx.classRelease.findFirst({
+        where: { sessionId: id, status: ReleaseStatus.ENCERRADA },
+        orderBy: { releasedAt: "desc" },
+      });
+      await tx.classRelease.updateMany({
+        where: { sessionId: id, status: ReleaseStatus.PROXIMA },
+        data: { status: ReleaseStatus.AGUARDANDO },
+      });
+      await tx.classRelease.update({
+        where: { id: current.id },
+        data: {
+          status: ReleaseStatus.PROXIMA,
+          releasedAt: null,
+          scheduledAt: addSeconds(new Date(), 10),
+          updatedById: actorId,
+        },
+      });
+      if (previous)
+        await tx.classRelease.update({
+          where: { id: previous.id },
+          data: { status: ReleaseStatus.LIBERADA, closedAt: null },
+        });
+      else await this.refreshFutureRotation(tx, session.date);
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: "CLASSROOM_RELEASE_UNDONE",
+          entityType: "ClassRelease",
+          entityId: current.id,
+        },
+      });
+    });
+    this.live.sessionUpdated(id);
+    return this.findSession(id);
+  }
+
   async monitor(id: string) {
     const session = await this.findSession(id);
     const now = new Date();
@@ -1178,38 +1279,23 @@ export class SessionsService {
     };
   }
 
-  async releaseNext(id: string, actor: AuthorizedUser) {
+  async releaseNext(id: string, actor: AuthorizedUser, releaseId?: string) {
     const session = await this.findSession(id);
-    const now = new Date();
-    if (now < session.firstReleaseAt) {
-      throw new BadRequestException(
-        "As liberações só podem começar no horário configurado pela gestão",
-      );
-    }
     const next = session.releases.find(
       (release) =>
         release.status === ReleaseStatus.PROXIMA ||
         release.status === ReleaseStatus.AGUARDANDO,
     );
-    if (
-      actor.role === UserRole.MONITORIA_GERAL ||
-      actor.role === UserRole.LIDER_MONITORIA
-    ) {
-      if (session.automaticRelease) {
-        throw new ForbiddenException(
-          "No modo automático, o servidor faz a liberação no horário",
-        );
-      }
-      if (next && next.scheduledAt > now) {
-        const seconds = Math.ceil(
-          (next.scheduledAt.getTime() - now.getTime()) / 1_000,
-        );
-        throw new ForbiddenException(
-          `Aguarde mais ${seconds} segundo(s) para liberar a próxima sala`,
-        );
-      }
-    }
-    const result = await this.releaseNextInternal(id, actor.id);
+    if (releaseId && releaseId !== next?.id)
+      throw new ConflictException("Essa sala já foi liberada");
+    if (!next)
+      throw new BadRequestException("Não há mais salas aguardando liberação");
+    const result = await this.releaseNextInternal(
+      id,
+      actor.id,
+      next.id,
+      actor.role,
+    );
     if (!result)
       throw new BadRequestException("Não há mais salas aguardando liberação");
     await this.audit.record({
@@ -1227,48 +1313,90 @@ export class SessionsService {
     if (this.automaticReleaseRunning) return;
     this.automaticReleaseRunning = true;
     try {
+      const now = new Date();
+      const timezone = this.config.get<string>(
+        "SCHOOL_TIMEZONE",
+        "America/Sao_Paulo",
+      );
+      const today = parseDateOnly(dateInTimeZone(now, timezone));
+      const expired = await this.prisma.mealSession.findMany({
+        where: {
+          date: { lt: today },
+          status: {
+            in: [
+              MealSessionStatus.PUBLICADA,
+              MealSessionStatus.EM_ANDAMENTO,
+              MealSessionStatus.PAUSADA,
+            ],
+          },
+        },
+        select: { id: true },
+      });
+      for (const { id } of expired) {
+        await this.prisma.$transaction(async (tx) => {
+          const changed = await tx.mealSession.updateMany({
+            where: { id, status: { not: MealSessionStatus.ENCERRADA } },
+            data: { status: MealSessionStatus.ENCERRADA, pausedAt: null },
+          });
+          if (!changed.count) return;
+          await tx.classRelease.updateMany({
+            where: { sessionId: id, status: ReleaseStatus.LIBERADA },
+            data: { status: ReleaseStatus.ENCERRADA, closedAt: now },
+          });
+          await tx.classRelease.updateMany({
+            where: {
+              sessionId: id,
+              status: { in: [ReleaseStatus.PROXIMA, ReleaseStatus.AGUARDANDO] },
+            },
+            data: { status: ReleaseStatus.IGNORADA, closedAt: now },
+          });
+        });
+        this.live.sessionUpdated(id);
+      }
       const sessions = await this.prisma.mealSession.findMany({
         where: {
-          status: MealSessionStatus.EM_ANDAMENTO,
+          date: today,
+          firstReleaseAt: { lte: now },
+          status: {
+            in: [MealSessionStatus.PUBLICADA, MealSessionStatus.EM_ANDAMENTO],
+          },
           automaticRelease: true,
         },
         select: { id: true },
       });
-      const now = new Date();
       for (const session of sessions) {
-        for (;;) {
-          const due = await this.prisma.classRelease.findFirst({
-            where: {
-              sessionId: session.id,
-              status: { in: [ReleaseStatus.AGUARDANDO, ReleaseStatus.PROXIMA] },
-              scheduledAt: { lte: now },
-            },
-            orderBy: { effectivePosition: "asc" },
-          });
-          if (!due) break;
-          const result = await this.releaseNextInternal(session.id, null);
-          if (!result) break;
-          await this.audit.record({
-            action: "CLASSROOM_RELEASED_AUTOMATICALLY",
-            entityType: "ClassRelease",
-            entityId: result.released.id,
-            after: result.released,
-          });
-        }
+        const result = await this.releaseNextInternal(session.id, null);
+        if (!result) continue;
+        await this.audit.record({
+          action: "CLASSROOM_RELEASED_AUTOMATICALLY",
+          entityType: "ClassRelease",
+          entityId: result.released.id,
+          after: result.released,
+        });
       }
     } finally {
       this.automaticReleaseRunning = false;
     }
   }
 
-  private async releaseNextInternal(id: string, actorId: string | null) {
-    const session = await this.prisma.mealSession.findUnique({ where: { id } });
-    if (!session) throw new NotFoundException("Sessão não encontrada");
-    if (session.status !== MealSessionStatus.EM_ANDAMENTO) {
-      throw new BadRequestException("A sessão não está em andamento");
-    }
-    const now = new Date();
+  private async releaseNextInternal(
+    id: string,
+    actorId: string | null,
+    expectedId?: string,
+    role?: UserRole,
+  ) {
     const released = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM meal_sessions WHERE id = ${id}::uuid FOR UPDATE`;
+      const session = await tx.mealSession.findUnique({ where: { id } });
+      if (!session) throw new NotFoundException("Sessão não encontrada");
+      const now = new Date();
+      if (!actorId && !session.automaticRelease) return null;
+      const starting =
+        !actorId && session.status === MealSessionStatus.PUBLICADA;
+      if (!starting && session.status !== MealSessionStatus.EM_ANDAMENTO) {
+        if (!actorId) return null;
+        throw new BadRequestException("A sessão não está em andamento");
+      }
       const target = await tx.classRelease.findFirst({
         where: {
           sessionId: id,
@@ -1276,7 +1404,33 @@ export class SessionsService {
         },
         orderBy: { effectivePosition: "asc" },
       });
+      if (expectedId && target?.id !== expectedId)
+        throw new ConflictException("Essa sala já foi liberada");
       if (!target) return null;
+      if (
+        actorId &&
+        session.automaticRelease &&
+        (role === UserRole.MONITORIA_GERAL || role === UserRole.LIDER_MONITORIA)
+      )
+        throw new ForbiddenException(
+          "No modo automático, o servidor faz a liberação no horário",
+        );
+      const due = Math.max(
+        session.firstReleaseAt.getTime(),
+        target.scheduledAt.getTime(),
+      );
+      if (due > now.getTime()) {
+        if (!actorId) return null;
+        throw new ForbiddenException(
+          `Aguarde mais ${Math.ceil((due - now.getTime()) / 1000)} segundo(s) para liberar a próxima sala`,
+        );
+      }
+      if (starting) {
+        await tx.mealSession.update({
+          where: { id },
+          data: { status: MealSessionStatus.EM_ANDAMENTO },
+        });
+      }
       await tx.classRelease.updateMany({
         where: { sessionId: id, status: ReleaseStatus.LIBERADA },
         data: {
@@ -1285,6 +1439,9 @@ export class SessionsService {
           updatedById: actorId,
         },
       });
+      const first = !(await tx.classRelease.count({
+        where: { sessionId: id, releasedAt: { not: null } },
+      }));
       const current = await tx.classRelease.update({
         where: { id: target.id },
         data: {
@@ -1325,12 +1482,72 @@ export class SessionsService {
           scheduledAt = addSeconds(scheduledAt, release.intervalAfterSeconds);
         }
       }
+      if (first) await this.refreshFutureRotation(tx, session.date);
       return current;
     });
     if (!released) return null;
     this.live.classroomReleased(id, released.classroomId);
     this.live.sessionUpdated(id);
     return { released, session: await this.findSession(id) };
+  }
+
+  private async refreshFutureRotation(
+    tx: Prisma.TransactionClient,
+    date: Date,
+  ) {
+    const future = await tx.mealSession.findMany({
+      where: {
+        date: { gt: date },
+        status: {
+          in: [MealSessionStatus.RASCUNHO, MealSessionStatus.PUBLICADA],
+        },
+      },
+      include: SESSION_INCLUDE,
+      orderBy: { date: "asc" },
+    });
+    for (const session of future) {
+      if (session.releases.some((r) => r.source === ReleaseSource.MANUAL))
+        continue;
+      const days = await tx.mealSession.count({
+        where: {
+          date: { lt: session.date },
+          releases: { some: { releasedAt: { not: null } } },
+        },
+      });
+      const rotation = buildRotation(
+        session.releases.map((r) => r.classroom),
+        days,
+        new Set(
+          session.releases
+            .filter((r) => r.source === ReleaseSource.PUNICAO)
+            .map((r) => r.classroomId),
+        ),
+        session.date.toISOString().slice(0, 10),
+      );
+      for (const row of session.releases) {
+        await tx.classRelease.update({
+          where: { id: row.id },
+          data: { effectivePosition: row.effectivePosition + 10000 },
+        });
+      }
+      for (const row of rotation) {
+        await tx.classRelease.update({
+          where: {
+            sessionId_classroomId: {
+              sessionId: session.id,
+              classroomId: row.classroom.id,
+            },
+          },
+          data: {
+            effectivePosition: row.effectivePosition,
+            basePosition: row.basePosition,
+          },
+        });
+      }
+      await this.recalculateSchedule(tx, session.id, session.firstReleaseAt);
+      if (session.status === MealSessionStatus.PUBLICADA)
+        this.live.sessionUpdated(session.id);
+    }
   }
 
   private async withPersonalState(

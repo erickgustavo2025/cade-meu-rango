@@ -13,10 +13,12 @@ class ManagerPage extends StatefulWidget {
     super.key,
     required this.api,
     required this.refreshSignal,
+    this.pending,
     required this.isLeader,
   });
   final ApiClient api;
   final ValueNotifier<int> refreshSignal;
+  final ValueNotifier<bool>? pending;
   final bool isLeader;
 
   @override
@@ -26,6 +28,24 @@ class ManagerPage extends StatefulWidget {
 class _ManagerPageState extends State<ManagerPage> {
   Map<String, dynamic>? _session;
   List<Map<String, dynamic>> _releases = [];
+  bool _orderDirty = false;
+  final _intervals = <String, int>{};
+
+  void _clearDraft() {
+    _orderDirty = false;
+    _intervals.clear();
+    widget.pending?.value = false;
+  }
+
+  void _changeInterval(Map<String, dynamic> release, int delta) {
+    if (_saving) return;
+    setState(() {
+      final seconds = (release['intervalAfterSeconds'] as int) + delta;
+      release['intervalAfterSeconds'] = seconds;
+      _intervals[release['classroomId'] as String] = seconds;
+      widget.pending?.value = true;
+    });
+  }
   List<Map<String, dynamic>> _classrooms = [];
   List<Map<String, dynamic>> _punishments = [];
   Map<String, dynamic>? _forecast;
@@ -48,7 +68,9 @@ class _ManagerPageState extends State<ManagerPage> {
     super.dispose();
   }
 
+  int _request = 0;
   Future<void> _load() async {
+    final request = ++_request;
     try {
       final result = await Future.wait([
         widget.api.get('/sessions/today'),
@@ -71,14 +93,28 @@ class _ManagerPageState extends State<ManagerPage> {
           ),
         );
       }
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       setState(() {
+        if (_session?['id'] != session?['id']) _clearDraft();
+        final order = _releases.map((r) => r['classroomId']).toList();
         _session = session;
         _releases = List<Map<String, dynamic>>.from(
           (session?['releases'] as List? ?? []).map(
             (item) => Map<String, dynamic>.from(item as Map),
           ),
         );
+        if (_orderDirty) {
+          final remaining = {for (final r in _releases) r['classroomId']: r};
+          _releases = [
+            for (final id in order)
+              if (remaining.containsKey(id)) remaining.remove(id)!,
+            ...remaining.values,
+          ];
+        }
+        for (final release in _releases) {
+          final seconds = _intervals[release['classroomId']];
+          if (seconds != null) release['intervalAfterSeconds'] = seconds;
+        }
         _classrooms = List<Map<String, dynamic>>.from(
           (result[1] as List).map((item) => Map<String, dynamic>.from(item as Map)),
         );
@@ -94,7 +130,7 @@ class _ManagerPageState extends State<ManagerPage> {
         _error = null;
       });
     } catch (error) {
-      if (mounted) {
+      if (mounted && request == _request) {
         setState(() {
           _loading = false;
           _error = error.toString();
@@ -344,6 +380,7 @@ class _ManagerPageState extends State<ManagerPage> {
               .toList(),
         });
       }
+      if (mounted) _clearDraft();
     }, success: widget.isLeader ? 'Ordem das salas salva.' : 'Ordem e intervalos salvos.');
   }
 
@@ -436,6 +473,18 @@ class _ManagerPageState extends State<ManagerPage> {
   }
 
   Future<void> _cancelPunishment(String id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Cancelar punição?'),
+        content: const Text('A sala voltará à posição anterior.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Voltar')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Confirmar')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     await _run(() async {
       await widget.api.patch('/punishments/$id/cancel', {});
     }, success: 'Punição cancelada.');
@@ -563,7 +612,13 @@ class _ManagerPageState extends State<ManagerPage> {
                       title: Text(
                         'Contagem às ${_time(_session!['countingOpensAt'])} • liberação às ${_time(_session!['firstReleaseAt'])}',
                       ),
-                      subtitle: Text('${_session!['defaultIntervalSeconds']} s por padrão • ${_session!['status']}'),
+                      subtitle: Text('${_session!['defaultIntervalSeconds']} s por padrão • ${switch (_session!['status']) {
+                        'PUBLICADA' => 'Pronta para começar',
+                        'EM_ANDAMENTO' => 'Em andamento',
+                        'PAUSADA' => 'Pausada',
+                        'ENCERRADA' => 'Encerrada',
+                        _ => 'Em preparação',
+                      }}'),
                       trailing: editable && !widget.isLeader
                           ? IconButton(onPressed: _saving ? null : _editSettings, icon: const Icon(Icons.edit))
                           : null,
@@ -615,6 +670,9 @@ class _ManagerPageState extends State<ManagerPage> {
               onReorder: editable
                   ? (oldIndex, newIndex) {
                       setState(() {
+                        if (_saving) return;
+                        _orderDirty = true;
+                        widget.pending?.value = true;
                         if (newIndex > oldIndex) newIndex -= 1;
                         final item = _releases.removeAt(oldIndex);
                         _releases.insert(newIndex, item);
@@ -645,19 +703,13 @@ class _ManagerPageState extends State<ManagerPage> {
                               if (!widget.isLeader) ...[
                               IconButton(
                                 onPressed: (release['intervalAfterSeconds'] as int) > 10
-                                    ? () => setState(() {
-                                        release['intervalAfterSeconds'] =
-                                            (release['intervalAfterSeconds'] as int) - 10;
-                                      })
+                                    ? () => _changeInterval(release, -10)
                                     : null,
                                 icon: const Icon(Icons.remove_circle_outline),
                               ),
                               IconButton(
                                 onPressed: (release['intervalAfterSeconds'] as int) < 3600
-                                    ? () => setState(() {
-                                        release['intervalAfterSeconds'] =
-                                            (release['intervalAfterSeconds'] as int) + 10;
-                                      })
+                                    ? () => _changeInterval(release, 10)
                                     : null,
                                 icon: const Icon(Icons.add_circle_outline),
                               ),
@@ -701,7 +753,7 @@ class _ManagerPageState extends State<ManagerPage> {
             ],
           ),
           const SizedBox(height: 8),
-          const Text('Durante o período, a sala vai automaticamente para o fim; entre punidas, a ordem é sorteada por dia.'),
+          const Text('Durante o período, a sala vai automaticamente para o fim; as demais mantêm a ordem.'),
           const SizedBox(height: 10),
           if (_punishments.isEmpty)
             const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('Nenhuma punição cadastrada.')))

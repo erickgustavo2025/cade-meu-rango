@@ -60,9 +60,28 @@ class _KitchenPageState extends State<KitchenPage> {
 
   Future<void> _action(String action) async {
     if (_session == null) return;
+    if (action == 'end') {
+      final remaining = (_session!['releases'] as List).where((r) =>
+          ['AGUARDANDO', 'PROXIMA'].contains(r['status'])).length;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Encerrar o almoço?'),
+          content: Text('Ainda faltam $remaining salas. Você pode reabrir hoje.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Voltar')),
+            TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Encerrar')),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+    }
     setState(() => _acting = true);
     try {
-      await widget.api.post('/sessions/${_session!['id']}/$action');
+      final releases = _session!['releases'] as List;
+      final next = releases.where((r) => ['AGUARDANDO', 'PROXIMA'].contains(r['status'])).firstOrNull;
+      await widget.api.post('/sessions/${_session!['id']}/$action',
+        action == 'release-next' ? {'releaseId': next?['id']} : null);
       await _load();
     } catch (error) {
       if (mounted) {
@@ -216,7 +235,9 @@ class _OperationCard extends StatelessWidget {
                   ),
                 ),
                 if (session['automaticRelease'] == true)
-                  const Chip(label: Text('Automático'), avatar: Icon(Icons.timer_outlined, size: 18)),
+                  const Chip(label: Text('Automático'), avatar: Icon(Icons.timer_outlined, size: 18))
+                else
+                  const Chip(label: Text('Manual')),
               ],
             ),
             const Divider(height: 28),
@@ -238,7 +259,7 @@ class _OperationCard extends StatelessWidget {
                     label: Text(
                       canStart
                           ? 'Iniciar'
-                          : 'Disponível às ${firstRelease == null ? '--:--' : _clock(firstRelease)}',
+                          : 'Disponível às ${_clock(firstRelease)}',
                     ),
                   ),
                 if (status == 'EM_ANDAMENTO') ...[
@@ -253,6 +274,10 @@ class _OperationCard extends StatelessWidget {
                     label: const Text('Pausar'),
                   ),
                 ],
+                if (status == 'ENCERRADA')
+                  OutlinedButton(onPressed: acting ? null : () => onAction('reopen'), child: const Text('Reabrir almoço')),
+                if (status == 'EM_ANDAMENTO' && current != null)
+                  TextButton(onPressed: acting ? null : () => onAction('undo-release'), child: const Text('Desfazer liberação (10 s)')),
                 if (status == 'PAUSADA')
                   FilledButton.icon(
                     onPressed: acting ? null : () => onAction('start'),

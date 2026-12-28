@@ -1,4 +1,4 @@
-import { ValidationPipe } from "@nestjs/common";
+import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import { NestExpressApplication } from "@nestjs/platform-express";
@@ -43,6 +43,10 @@ async function bootstrap(): Promise<void> {
   );
   app.useGlobalPipes(
     new ValidationPipe({
+      exceptionFactory: () =>
+        new BadRequestException(
+          "Dados inválidos. Revise os campos e tente novamente.",
+        ),
       transform: true,
       whitelist: true,
       forbidNonWhitelisted: true,
