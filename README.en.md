@@ -129,7 +129,7 @@ For Termux on the same device use `http://127.0.0.1:3000/api`. For a laptop back
 
 ## Queue rules
 
-Only closed sessions advance the rotation. The first class moves to the end next time. Penalties apply from `startsOn` to `endsOn` inclusive and move classes to the end in a stable daily pseudorandom order. Manual edits apply only to the current session. Creating or cancelling a penalty before the start recalculates the published queue.
+The rotation advances when at least one classroom was released for that lunch; pressing “Close” is not required. Days without lunch, holidays, and sessions with no released classroom do not advance the order. The first classroom moves to the end next time. Penalties apply from `startsOn` to `endsOn` inclusive and move classes to the end in a stable daily pseudorandom order. Manual edits apply only to the current session. Creating or cancelling a penalty before the start recalculates the published queue. Future published sessions are recalculated when the first classroom of an earlier lunch is released, so creating the whole week in advance does not freeze the same order for every day.
 
 ## APK updates
 

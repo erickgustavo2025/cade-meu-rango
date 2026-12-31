@@ -10,6 +10,7 @@ import { hash } from "bcrypt";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { dateAtTimeInTimeZone } from "./seed-date";
+import { parseStudentSeed, StudentSeed } from "./student-seed";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL não configurada");
@@ -73,13 +74,6 @@ const classrooms = [
   },
 ] as const;
 
-interface StudentSeed {
-  enrollment: string;
-  name: string;
-  birthDate: string;
-  classroomCode: string;
-}
-
 function schoolDate(timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -97,13 +91,12 @@ function representativePassword(code: string): string {
   return `${prefix}@${code.replaceAll("-", "")}`;
 }
 
-async function loadStudents(): Promise<StudentSeed[]> {
+async function loadStudents(
+  classroomCodes: ReadonlySet<string>,
+): Promise<StudentSeed[]> {
   const path = resolve(process.cwd(), "prisma/data/students.json");
   const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
-  if (!Array.isArray(parsed) || parsed.length === 0) {
-    throw new Error("Base sanitizada de alunos ausente ou vazia");
-  }
-  return parsed as StudentSeed[];
+  return parseStudentSeed(parsed, classroomCodes);
 }
 
 async function main(): Promise<void> {
@@ -201,7 +194,9 @@ async function main(): Promise<void> {
     });
   }
 
-  const students = await loadStudents();
+  const students = await loadStudents(
+    new Set(classrooms.map((room) => room.code)),
+  );
   const invalidClassrooms = [
     ...new Set(
       students
