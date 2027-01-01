@@ -1,6 +1,6 @@
 import 'package:cade_meu_rango/screens/manager/manager_page.dart';
 import 'package:cade_meu_rango/services/api_client.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class ManagerFakeApi extends ApiClient {
