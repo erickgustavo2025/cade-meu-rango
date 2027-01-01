@@ -1,5 +1,5 @@
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../../services/api_client.dart';
 import '../../services/file_saver.dart';
@@ -667,13 +667,12 @@ class _ManagerPageState extends State<ManagerPage> {
               physics: const NeverScrollableScrollPhysics(),
               buildDefaultDragHandles: false,
               itemCount: _releases.length,
-              onReorder: editable
+              onReorderItem: editable
                   ? (oldIndex, newIndex) {
                       setState(() {
                         if (_saving) return;
                         _orderDirty = true;
                         widget.pending?.value = true;
-                        if (newIndex > oldIndex) newIndex -= 1;
                         final item = _releases.removeAt(oldIndex);
                         _releases.insert(newIndex, item);
                       });

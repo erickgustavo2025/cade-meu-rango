@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../config/app_config.dart';
 import '../../services/auth_session.dart';
 import '../../services/live_service.dart';

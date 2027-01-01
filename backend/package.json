@@ -72,7 +72,13 @@
     "typescript-eslint": "^8.48.0"
   },
   "overrides": {
-    "deepmerge-ts": "^8.0.0"
+    "deepmerge-ts": "^8.0.0",
+    "prisma": {
+      "mysql2": "3.27.0"
+    },
+    "@prisma/config": {
+      "effect": "3.22.6"
+    }
   },
   "jest": {
     "moduleFileExtensions": ["js", "json", "ts"],

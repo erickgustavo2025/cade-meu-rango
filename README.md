@@ -156,7 +156,7 @@ Se API e APK estiverem no mesmo Android pelo modo Termux, use `http://127.0.0.1:
 
 ## Regra de ordem
 
-1. Só sessões encerradas fazem o rodízio avançar.
+1. O rodízio avança quando ao menos uma sala foi liberada naquele almoço; tocar em “Encerrar” não é necessário. Dias sem almoço, feriados e sessões sem nenhuma liberação não avançam a ordem.
 2. A primeira sala de uma sessão vai para o fim na sessão seguinte.
 3. Punições valem de `startsOn` até `endsOn`, incluindo as duas datas.
 4. Salas punidas são movidas automaticamente para o fim.
@@ -164,6 +164,7 @@ Se API e APK estiverem no mesmo Android pelo modo Termux, use `http://127.0.0.1:
 6. Alterações manuais do gestor valem para a sessão editada e não mudam a ordem-base.
 
 Uma punição criada ou cancelada antes do início também recalcula imediatamente uma sessão já publicada.
+Sessões publicadas para datas futuras são recalculadas quando a primeira sala de um almoço anterior é liberada, então criar a semana inteira antes do serviço não congela a mesma ordem em todos os dias.
 
 ## Gerar e publicar uma atualização
 
